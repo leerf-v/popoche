@@ -56,8 +56,16 @@ Choix d’implémentation et leurs alternatives écartées. Format : contexte �
 - **D54 — Mode discret** : touche « D » ; police Inter auto-hébergée ; icônes SVG dessinées à la main (aucune bibliothèque d'icônes).
 - **D55 — E2E sur le build de production** (API qui sert le front) avec une base dédiée peuplée par le seed via l'API ; animations coupées (`reducedMotion`) pour des captures stables.
 
+## Livraison
+
+- **D56 — CI GitHub Actions.** À chaque push : typecheck, lint, tests (`ci.yml`, job `check`) ; puis, sur `main` uniquement, build de l’image publiée sur GHCR avec deux tags : `latest` (déployé) et le SHA du commit (retour arrière). E2E hors CI (navigateurs, durée).
+- **D57 — Déploiement manuel en pull.** Le serveur n’est pas exposé : Portainer lit `docker-compose.yml` depuis le dépôt et l’on déclenche « Pull and redeploy » à la main. (Écarté : webhook, qui exige un serveur joignable ; Watchtower ou GitOps en polling, mise à jour non choisie.)
+- **D58 — Un seul compose, configuré par l’environnement.** Image GHCR, mot de passe (`POPOCHE_PASSWORD`) et dossier de données (`POPOCHE_DATA_DIR`, volume nommé par défaut) fournis par Portainer : aucune valeur propre au serveur dans le dépôt.
+- **D59 — Garde-fou anti-fuite.** Hook pre-commit (fichiers ignorés forcés, liste locale de termes, gitleaks), action gitleaks et push protection GitHub.
+
 ## Idées écartées
 
+- E2E dans la CI.
 - Courbe « valeur vs capital investi ».
 - Total des prélèvements des 30 prochains jours (calcul en front, non demandé).
 - Points horaires de démonstration poussés par le seed (le fournisseur simulé les produit dans la journée).

@@ -43,21 +43,26 @@ git config core.hooksPath .githooks
 | `pnpm recompute` | Reconstruit le cache (snapshots, abonnements) depuis la source de vérité |
 | `pnpm test` | Tests unitaires (calculs) et d'intégration (API, MCP, docs) |
 | `pnpm test:e2e` | Build + Playwright : parcours clés et captures `docs/screenshots/` |
+| `pnpm check` | Typecheck + lint + tests (comme la CI) |
 | `pnpm lint` · `pnpm -r typecheck` | Qualité |
 | `pnpm build && pnpm start` | Production : l'API sert le front buildé |
 | `pnpm mcp` | Serveur MCP (stdio) |
 
-## Production
+## Déploiement
 
-```bash
-echo "POPOCHE_PASSWORD=un-mot-de-passe-solide" > .env
-```
+**CI** (`.github/workflows/ci.yml`) : chaque push lance typecheck, lint et tests ; sur `main`, l’image est publiée sur `ghcr.io/leerf-v/popoche` (tags `latest` et SHA du commit).
 
-```bash
-docker compose up -d
-```
+**CD** (manuel, serveur non exposé) : une stack Portainer en mode *Repository* lit `docker-compose.yml` sur `main`. Pour déployer : *Pull and redeploy* avec *Re-pull image*.
 
-Une seule image ; la base SQLite (WAL) vit dans le volume `popoche-data` (`/data/popoche.db`) : la sauvegarde est une copie de fichier, l'export JSON complet est dans Réglages. Variables : `POPOCHE_PASSWORD` (obligatoire), `POPOCHE_DB`, `PORT`, `POPOCHE_SECURE_COOKIES=true` derrière HTTPS.
+Variables (dans Portainer, jamais dans le dépôt) :
+
+| | |
+|---|---|
+| `POPOCHE_PASSWORD` | Obligatoire |
+| `POPOCHE_DATA_DIR` | Dossier hôte de la base (défaut : volume `popoche-data`) |
+| `POPOCHE_SECURE_COOKIES` | `true` derrière HTTPS |
+
+La base SQLite (`popoche.db` + `-wal` + `-shm`) est créée au premier démarrage. Sauvegarde : copie de ces fichiers, ou export JSON dans Réglages.
 
 ## Architecture
 
