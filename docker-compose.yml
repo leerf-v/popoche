@@ -1,5 +1,6 @@
 services:
   popoche:
+    container_name: popoche
     image: ghcr.io/leerf-v/popoche:latest
     restart: unless-stopped
     ports:
