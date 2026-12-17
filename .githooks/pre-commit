@@ -1,0 +1,46 @@
+#!/bin/sh
+# Garde-fou anti-fuite : refuse le commit si des fichiers privés, des termes personnels ou des secrets sont indexés.
+# Activation (une fois par clone) : git config core.hooksPath .githooks
+# Termes personnels : un par ligne dans .leak-denylist (fichier local, ignoré par git, lignes # = commentaires).
+
+fail=0
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+
+# 1. Fichiers qui ne doivent jamais être versionnés (même via git add -f).
+forbidden=$(printf '%s\n' "$staged" |
+  grep -E '(^|/)(CLAUDE|CONTEXT|PROMPT)\.md$|^docs/PLAN\.md$|^\.claude/|^data/|\.db(-shm|-wal)?$|(^|/)\.env(\..+)?$|(^|/)\.leak-denylist$' |
+  grep -vE '(^|/)\.env\.example$')
+if [ -n "$forbidden" ]; then
+  echo "✗ Fichiers privés indexés :"
+  printf '%s\n' "$forbidden" | sed 's/^/    /'
+  fail=1
+fi
+
+# 2. Termes personnels : mots entiers, insensible à la casse, sur les lignes ajoutées.
+if [ -f .leak-denylist ]; then
+  tmp=$(mktemp)
+  grep -vE '^[[:space:]]*(#|$)' .leak-denylist > "$tmp"
+  if [ -s "$tmp" ]; then
+    hits=$(git diff --cached -U0 --diff-filter=ACMR | grep -E '^\+[^+]' | grep -iwF -f "$tmp")
+    if [ -n "$hits" ]; then
+      echo "✗ Termes personnels (.leak-denylist) dans les ajouts :"
+      printf '%s\n' "$hits" | cut -c1-160 | sed 's/^/    /'
+      fail=1
+    fi
+  fi
+  rm -f "$tmp"
+else
+  echo "⚠ .leak-denylist absent : contrôle des termes personnels ignoré."
+fi
+
+# 3. Secrets (jetons, clés) via gitleaks s'il est installé.
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --staged --redact --no-banner --log-level warn . || fail=1
+else
+  echo "⚠ gitleaks absent : détection de secrets ignorée (brew install gitleaks)."
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "Commit refusé. Retirez ou corrigez les éléments ci-dessus (git restore --staged <fichier>)."
+  exit 1
+fi

@@ -28,6 +28,12 @@ pnpm seed
 
 Un second `pnpm seed` ne crée aucun doublon (idempotence par `external_id`).
 
+Activer le garde-fou de commit (fichiers privés, termes listés dans un `.leak-denylist` local, secrets via [gitleaks](https://github.com/gitleaks/gitleaks)) :
+
+```bash
+git config core.hooksPath .githooks
+```
+
 ## Commandes
 
 | | |
