@@ -94,7 +94,7 @@ describe('périodes', () => {
   });
 });
 
-describe('TWR et variation (§7.4)', () => {
+describe('TWR et variation', () => {
   it('sans flux : TWR = rendement simple', () => {
     const p = periodPerformance(dec('100'), [fp('110'), fp('121')]);
     expect(p.twr!.toFixed(4)).toBe('0.2100');
@@ -141,7 +141,7 @@ describe('TWR et variation (§7.4)', () => {
   });
 });
 
-describe('+/− value (§7.3)', () => {
+describe('+/− value', () => {
   it('valeur − quantité × PRU', () => {
     const g = unrealizedGain(dec('1200'), dec('1000'));
     expect(g.gain.toFixed()).toBe('200');
@@ -150,7 +150,7 @@ describe('+/− value (§7.3)', () => {
   });
 });
 
-describe('valorisation des lignes (§7.1, §7.3, §7.5)', () => {
+describe('valorisation des lignes', () => {
   const assets = new Map([
     ['ETF', { id: 'ETF', currency: 'EUR' }],
     ['AAPL', { id: 'AAPL', currency: 'USD' }],
@@ -383,7 +383,7 @@ describe('valorisation des lignes (§7.1, §7.3, §7.5)', () => {
   });
 });
 
-describe('flux, épargne, Sankey (§7.6, §7.7)', () => {
+describe('flux, épargne, Sankey', () => {
   const labels = {
     category: (k: string) => ({ name: k, color: '#000000' }),
     account: (id: string) => ({ name: id, color: '#000000' }),
@@ -454,7 +454,7 @@ describe('flux, épargne, Sankey (§7.6, §7.7)', () => {
   });
 });
 
-describe('abonnements (§7.8)', () => {
+describe('abonnements', () => {
   const monthly = (
     merchant: string,
     from: string,

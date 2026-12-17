@@ -43,7 +43,7 @@ export async function makeApp(nowIso = '2026-06-15T10:00:00Z') {
   return { app, deps, call, tokens: { write, read } };
 }
 
-/** Petit jeu de données couvrant les cas limites du prompt §5. */
+/** Petit jeu de données couvrant les cas limites du modèle. */
 export function miniBatch() {
   return {
     source: 'test',

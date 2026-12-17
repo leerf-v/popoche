@@ -6,10 +6,9 @@
 fail=0
 staged=$(git diff --cached --name-only --diff-filter=ACMR)
 
-# 1. Fichiers qui ne doivent jamais être versionnés (même via git add -f).
-forbidden=$(printf '%s\n' "$staged" |
-  grep -E '(^|/)(CLAUDE|CONTEXT|PROMPT)\.md$|^docs/PLAN\.md$|^\.claude/|^data/|\.db(-shm|-wal)?$|(^|/)\.env(\..+)?$|(^|/)\.leak-denylist$' |
-  grep -vE '(^|/)\.env\.example$')
+# 1. Fichiers ignorés (.gitignore ou .git/info/exclude) mais indexés quand même, par exemple via git add -f.
+#    --no-index : compare aux règles d'ignore même si le fichier est déjà indexé.
+forbidden=$(printf '%s\n' "$staged" | git check-ignore --no-index --stdin)
 if [ -n "$forbidden" ]; then
   echo "✗ Fichiers privés indexés :"
   printf '%s\n' "$forbidden" | sed 's/^/    /'

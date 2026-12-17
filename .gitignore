@@ -14,12 +14,5 @@ coverage
 !.env.example
 *.log
 
-# Fichiers de travail IA et notes privées (restent en local)
-CLAUDE.md
-CONTEXT.md
-PROMPT.md
-docs/PLAN.md
-.claude/
-
 # Garde-fou anti-fuite : liste locale de termes personnels
 .leak-denylist
