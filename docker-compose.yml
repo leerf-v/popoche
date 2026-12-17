@@ -1,7 +1,7 @@
 services:
   popoche:
     build: .
-    image: popoche:latest
+    image: ghcr.io/leerf-v/popoche:latest
     restart: unless-stopped
     ports:
       - '8787:8787'
