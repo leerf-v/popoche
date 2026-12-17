@@ -1,0 +1,13 @@
+{
+  "name": "@popoche/seed",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@popoche/core": "workspace:*",
+    "decimal.js": "^10.6.0"
+  }
+}

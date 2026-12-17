@@ -1,0 +1,22 @@
+node_modules
+dist
+*.db
+*.db-shm
+*.db-wal
+data/
+.env
+test-results
+playwright-report
+coverage
+.DS_Store
+*.tsbuildinfo
+.env.*
+!.env.example
+*.log
+
+# Fichiers de travail IA et notes privées (restent en local)
+CLAUDE.md
+CONTEXT.md
+PROMPT.md
+docs/PLAN.md
+.claude/

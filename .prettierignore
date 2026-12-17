@@ -1,0 +1,6 @@
+pnpm-lock.yaml
+packages/db/migrations
+docs/screenshots
+dist
+*.md
+e2e/**/*.png

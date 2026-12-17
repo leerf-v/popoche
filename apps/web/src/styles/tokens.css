@@ -1,0 +1,102 @@
+/*
+ * Popoche — design tokens (fichier unique, thèmes clair et sombre).
+ * Neutres légèrement chauds, un seul accent « laiton » pour sélection / focus / actif.
+ * Gains et pertes désaturés, toujours doublés d'un signe. Contrastes texte ≥ 4,5:1 (AA).
+ * Les couleurs de données (classes, catégories) sont des données : voir packages/core/src/taxonomy.ts.
+ */
+:root {
+  /* Couleurs — clair */
+  --bg: #faf8f5;
+  --surface: #ffffff;
+  --surface-2: #f3f0eb;
+  --surface-3: #ebe6de;
+  --border: #e7e2da;
+  --border-strong: #d6cfc4;
+  --text: #1c1a17;
+  --text-2: #5e5850;
+  --text-3: #736c63;
+  --accent: #866528;
+  --accent-strong: #6f531f;
+  --accent-soft: #f3ead8;
+  --accent-line: #c9a45c;
+  --gain: #2e7553;
+  --gain-soft: #e6f0ea;
+  --loss: #ae443c;
+  --loss-soft: #f6e7e4;
+  --chart-line: #1c1a17;
+  --chart-grid: #ece7df;
+  --overlay: rgb(28 26 23 / 0.32);
+
+  /* Typographie : une famille, chiffres tabulaires, 6 tailles */
+  --font-sans:
+    'Inter Variable', 'Inter', ui-sans-serif, -apple-system, 'Segoe UI', system-ui, sans-serif;
+  --text-xs: 0.75rem; /* 12 — légendes, axes */
+  --text-sm: 0.8125rem; /* 13 — tableaux, sous-textes */
+  --text-base: 0.9375rem; /* 15 — corps */
+  --text-lg: 1.125rem; /* 18 — titres de section */
+  --text-xl: 1.625rem; /* 26 — chiffres clés */
+  --text-hero: 2.5rem; /* 40 → 48 dès 640 px — patrimoine net */
+  --leading-tight: 1.15;
+  --leading-normal: 1.45;
+  --tracking-hero: -0.035em;
+  --tracking-title: -0.015em;
+
+  /* Espacements : multiples de 4 px (échelle Tailwind) */
+  --space-unit: 4px;
+  --gutter: 16px;
+  --content-max: 1200px;
+
+  /* Rayons */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-full: 999px;
+
+  /* Ombres : bordures fines plutôt qu'ombres ; ombre réservée aux surfaces flottantes */
+  --shadow-float: 0 1px 2px rgb(28 26 23 / 0.06), 0 8px 24px rgb(28 26 23 / 0.08);
+
+  /* Mouvement */
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 250ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-theme='dark'] {
+  --bg: #161513;
+  --surface: #1e1d1a;
+  --surface-2: #26241f;
+  --surface-3: #2f2c26;
+  --border: #312e28;
+  --border-strong: #423e36;
+  --text: #f2eee8;
+  --text-2: #b3aca2;
+  --text-3: #958e84;
+  --accent: #d4b072;
+  --accent-strong: #e2c28a;
+  --accent-soft: #3a3122;
+  --accent-line: #b8934f;
+  --gain: #7dbe98;
+  --gain-soft: #1f2e25;
+  --loss: #e58d83;
+  --loss-soft: #36231f;
+  --chart-line: #f2eee8;
+  --chart-grid: #2b2924;
+  --overlay: rgb(0 0 0 / 0.5);
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
+  color-scheme: dark;
+}
+
+@media (min-width: 640px) {
+  :root {
+    --text-hero: 3rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
+  }
+}

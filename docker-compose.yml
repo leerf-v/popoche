@@ -1,0 +1,16 @@
+services:
+  popoche:
+    build: .
+    image: popoche:latest
+    restart: unless-stopped
+    ports:
+      - '8787:8787'
+    environment:
+      # Obligatoire : mot de passe unique de l'interface.
+      POPOCHE_PASSWORD: ${POPOCHE_PASSWORD:?Définissez POPOCHE_PASSWORD (fichier .env)}
+      POPOCHE_SECURE_COOKIES: ${POPOCHE_SECURE_COOKIES:-false}
+    volumes:
+      - popoche-data:/data
+
+volumes:
+  popoche-data:

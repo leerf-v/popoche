@@ -1,0 +1,196 @@
+import { ZERO, dec, ratio, sum, type Dec } from './decimal';
+import type { AccountRole, TransactionType } from './enums';
+
+/** Transaction d'un compte courant, montant déjà converti en EUR. */
+export interface CashflowTx {
+  type: TransactionType;
+  amountEur: string;
+  category: string | null;
+  /** Pour un virement interne : compte et rôle de la jambe opposée. */
+  counterpartAccountId: string | null;
+  counterpartRole: AccountRole | null;
+}
+
+export interface CashflowLabels {
+  category(key: string): { name: string; color: string };
+  account(id: string): { name: string; color: string };
+}
+
+export interface SankeyNode {
+  id: string;
+  label: string;
+  color: string;
+  side: 'source' | 'center' | 'target';
+  value: Dec;
+}
+
+export interface SankeyLink {
+  source: string;
+  target: string;
+  value: Dec;
+}
+
+export interface MonthlyCashflow {
+  income: Dec;
+  expenses: Dec;
+  saved: Dec;
+  savingsRate: Dec | null;
+  invested: Dec;
+  investmentRate: Dec | null;
+  incomeByCategory: { key: string; value: Dec }[];
+  expensesByCategory: { key: string; value: Dec }[];
+  investedByAccount: { accountId: string; value: Dec }[];
+  debtRepayment: Dec;
+  nodes: SankeyNode[];
+  links: SankeyLink[];
+}
+
+const SAVINGS_ROLES: AccountRole[] = ['epargne', 'investissement'];
+
+function addTo(map: Map<string, Dec>, key: string, v: Dec): void {
+  map.set(key, (map.get(key) ?? ZERO).plus(v));
+}
+
+function sorted(map: Map<string, Dec>): { key: string; value: Dec }[] {
+  return [...map.entries()]
+    .map(([key, value]) => ({ key, value }))
+    .sort((a, b) => b.value.comparedTo(a.value) || a.key.localeCompare(b.key));
+}
+
+/**
+ * Flux d'un mois sur les comptes courants. Les virements internes sont exclus des
+ * revenus et dépenses ; « investi » = virements nets vers les comptes d'épargne et d'investissement.
+ */
+export function computeCashflow(txs: CashflowTx[], labels: CashflowLabels): MonthlyCashflow {
+  const income = new Map<string, Dec>();
+  const expenses = new Map<string, Dec>();
+  const invested = new Map<string, Dec>();
+  let debt = ZERO;
+
+  for (const t of txs) {
+    const a = dec(t.amountEur);
+    if (t.type === 'revenu') addTo(income, t.category ?? 'autres_revenus', a);
+    else if (t.type === 'depense') addTo(expenses, t.category ?? 'a_classer', a.neg());
+    else if (
+      t.type === 'virement_interne' &&
+      t.counterpartRole &&
+      SAVINGS_ROLES.includes(t.counterpartRole) &&
+      t.counterpartAccountId
+    ) {
+      addTo(invested, t.counterpartAccountId, a.neg());
+    } else if (t.type === 'remboursement_dette') debt = debt.plus(a.neg());
+  }
+
+  const incomeList = sorted(income).filter((x) => !x.value.isZero());
+  const expenseList = sorted(expenses).filter((x) => !x.value.isZero());
+  const investList = sorted(invested).filter((x) => !x.value.isZero());
+  const totalIncome = sum(incomeList.map((x) => x.value));
+  const totalExpenses = sum(expenseList.map((x) => x.value));
+  const totalInvested = sum(investList.map((x) => x.value));
+  const saved = totalIncome.minus(totalExpenses);
+
+  // Sankey : sources → « Revenus du mois » → destinations.
+  const nodes: SankeyNode[] = [];
+  const links: SankeyLink[] = [];
+  const center = 'center';
+  let inflow = ZERO;
+  for (const x of incomeList.filter((v) => v.value.gt(0))) {
+    const c = labels.category(x.key);
+    nodes.push({
+      id: `in:${x.key}`,
+      label: c.name,
+      color: c.color,
+      side: 'source',
+      value: x.value,
+    });
+    links.push({ source: `in:${x.key}`, target: center, value: x.value });
+    inflow = inflow.plus(x.value);
+  }
+  let outflow = ZERO;
+  const targets: SankeyNode[] = [];
+  for (const x of expenseList.filter((v) => v.value.gt(0))) {
+    const c = labels.category(x.key);
+    targets.push({
+      id: `out:${x.key}`,
+      label: c.name,
+      color: c.color,
+      side: 'target',
+      value: x.value,
+    });
+    outflow = outflow.plus(x.value);
+  }
+  let drawn = ZERO; // retraits nets d'épargne vers les comptes courants
+  for (const x of investList) {
+    if (x.value.gt(0)) {
+      const acc = labels.account(x.key);
+      targets.push({
+        id: `acct:${x.key}`,
+        label: acc.name,
+        color: acc.color,
+        side: 'target',
+        value: x.value,
+      });
+      outflow = outflow.plus(x.value);
+    } else drawn = drawn.plus(x.value.neg());
+  }
+  if (debt.gt(0)) {
+    targets.push({
+      id: 'debt',
+      label: 'Remboursement de dettes',
+      color: '#8A8A8B',
+      side: 'target',
+      value: debt,
+    });
+    outflow = outflow.plus(debt);
+  }
+  const balance = inflow.plus(drawn).minus(outflow);
+  if (balance.lt(0)) drawn = drawn.plus(balance.neg());
+  if (drawn.gt(0)) {
+    nodes.push({
+      id: 'drawn',
+      label: 'Puisé dans l’épargne',
+      color: '#948E88',
+      side: 'source',
+      value: drawn,
+    });
+    links.push({ source: 'drawn', target: center, value: drawn });
+  }
+  const centerValue = inflow.plus(drawn);
+  if (centerValue.gt(0)) {
+    nodes.push({
+      id: center,
+      label: 'Revenus du mois',
+      color: '#7A8494',
+      side: 'center',
+      value: centerValue,
+    });
+  }
+  if (balance.gt(0)) {
+    targets.push({
+      id: 'stay',
+      label: 'Resté sur les comptes courants',
+      color: '#7A8494',
+      side: 'target',
+      value: balance,
+    });
+  }
+  for (const t of targets) {
+    nodes.push(t);
+    links.push({ source: center, target: t.id, value: t.value });
+  }
+
+  return {
+    income: totalIncome,
+    expenses: totalExpenses,
+    saved,
+    savingsRate: ratio(saved, totalIncome),
+    invested: totalInvested,
+    investmentRate: ratio(totalInvested, totalIncome),
+    incomeByCategory: incomeList,
+    expensesByCategory: expenseList,
+    investedByAccount: investList.map((x) => ({ accountId: x.key, value: x.value })),
+    debtRepayment: debt,
+    nodes: centerValue.gt(0) ? nodes : [],
+    links: centerValue.gt(0) ? links : [],
+  };
+}

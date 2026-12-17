@@ -1,0 +1,19 @@
+{
+  "name": "@popoche/mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "bin": {
+    "popoche-mcp": "src/main.ts"
+  },
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@popoche/core": "workspace:*",
+    "zod": "^3.25.76"
+  }
+}

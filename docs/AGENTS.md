@@ -1,0 +1,69 @@
+# Guide pour les agents
+
+Popoche est **alimenté** et **consulté** par des agents autant que par son utilisateur. Ce guide résume ce qu'il faut savoir pour lire et écrire correctement. Les définitions de calcul de référence sont servies par l'API sur `/llms.txt`.
+
+## Se connecter
+
+1. Créer un jeton dans **Réglages › Accès API** (`read` pour consulter, `read + write` pour ingérer).
+2. HTTP : `Authorization: Bearer <jeton>` sur `http://<hôte>:8787/v1/...` — ou passer par le serveur MCP.
+
+### Serveur MCP (stdio)
+
+Configuration prête à copier (Claude Code : `.mcp.json` à la racine d'un projet, ou `claude mcp add`) :
+
+```json
+{
+  "mcpServers": {
+    "popoche": {
+      "command": "pnpm",
+      "args": ["--silent", "--dir", "/chemin/vers/popoche", "mcp"],
+      "env": { "POPOCHE_URL": "http://localhost:8787", "POPOCHE_TOKEN": "pop_..." }
+    }
+  }
+}
+```
+
+```bash
+claude mcp add popoche --env POPOCHE_URL=http://localhost:8787 --env POPOCHE_TOKEN=pop_... -- pnpm --silent --dir /chemin/vers/popoche mcp
+```
+
+Outils : `get_summary`, `get_history`, `get_positions`, `get_cashflow`, `list_transactions`, `list_subscriptions`, `get_ingest_schema`, `ingest`. Chaque outil renvoie exactement la réponse JSON de l'API (mêmes chiffres que l'interface). `ingest` est en **dry-run par défaut** : il faut `dry_run: false` pour écrire.
+
+## Concepts
+
+| Concept | À retenir |
+|---|---|
+| Compte | Un rôle : `courant` (flux du quotidien), `epargne`, `investissement`, `dette`. Seuls les comptes courants alimentent revenus et dépenses. |
+| Ligne | Un actif **dans un compte** (le même ETF dans un PEA et un CTO = deux lignes). La trésorerie ou la valeur déclarée d'un compte est sa ligne sans actif. |
+| Classe d'actifs | Taxonomie éditable (`liquidites`, `epargne`, `actions_etf`, `fonds`, `obligations`, `crypto`, `immobilier`, `metaux`, `autres`). |
+| Patrimoine | Brut = somme des actifs ; dettes = capitaux restant dus ; **net = brut − dettes**. |
+| +/− value | « Le joueur » : valeur − quantité × PRU (PRU = moyenne pondérée des achats, hors frais). Ne dépend pas de la période. |
+| Variation | « Le jeu » : valeur fin − valeur début − flux nets ; en % : TWR chaîné jour par jour. Neutralise apports, retraits, achats et ventes. Dividendes et intérêts sont du rendement. |
+| Frais | Cumulés, affichés à part, jamais déduits. |
+| Flux | Revenus/dépenses = types `revenu`/`depense` sur comptes courants ; virements internes exclus ; épargné = revenus − dépenses ; investi = virements nets vers épargne/investissement. |
+| Abonnement | Attribut orthogonal à la catégorie. Détecté automatiquement (même marchand, montant ±15 %, intervalle régulier) ou déclaré. |
+
+## Lire
+
+- « Combien je possède ? » → `get_summary` (`net`, `gross`, `debts`).
+- « Comment ça évolue ? » → `get_history` + `get_summary` (`variation`, `variation_pct`).
+- « Quelle ligne performe ? » → `get_positions` : comparer `variation_pct` (marché, sur la période) et `gain_pct` (prix de revient).
+- « Où part l'argent ? » → `get_cashflow` (`expenses_by_category`, `sankey`), `list_transactions`.
+- « Quels abonnements couper ? » → `list_subscriptions` (`annual_cost`, `latest_change`, statut `a_arreter`).
+
+Les montants sont des **chaînes** : ne les convertissez pas en flottants pour calculer ; si un chiffre manque, demandez-le à l'API plutôt que de le recalculer.
+
+## Écrire (import)
+
+1. `get_ingest_schema` pour connaître le format exact (ou `docs/INGESTION.md`).
+2. Choisir une `source` stable (ex. `banque-x-export`) et des `external_id` **stables et déterministes** (identifiant de la source, ou hash date + montant + libellé). C'est ce qui garantit l'idempotence.
+3. Envoyer d'abord en **dry-run** ; lire `stats` et `errors[].hint` ; corriger.
+4. Envoyer pour de bon (`dry_run: false`), idéalement `atomic: true` pour un relevé complet.
+5. En cas d'erreur de fond, annuler le lot (`DELETE /v1/import-batches/{id}`) plutôt que de bricoler des corrections.
+
+Bonnes pratiques :
+- Fournir la **catégorie** avec chaque dépense et revenu (Popoche ne catégorise pas automatiquement) ; sinon `a_classer`.
+- Toujours deux jambes pour un virement interne, avec le même `transfer_group`.
+- Décimaux en chaînes, signes conformes au tableau de `docs/INGESTION.md`.
+- Pour un compte sans détail de transactions (PEE, immobilier), pousser des `valuations` régulières.
+- Les prix poussés priment sur ceux du fournisseur : un agent peut alimenter les cours réels.

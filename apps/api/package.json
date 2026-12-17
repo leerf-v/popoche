@@ -1,0 +1,30 @@
+{
+  "name": "@popoche/api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "dev": "POPOCHE_PORT=8787 tsx watch --clear-screen=false src/main.ts",
+    "build": "node build.mjs",
+    "start": "NODE_ENV=production node dist/main.mjs",
+    "recompute": "tsx src/cli/recompute.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.0",
+    "@hono/swagger-ui": "^0.5.2",
+    "@hono/zod-openapi": "^0.19.10",
+    "@node-rs/argon2": "^2.0.2",
+    "@popoche/core": "workspace:*",
+    "@popoche/db": "workspace:*",
+    "better-sqlite3": "^12.4.0",
+    "decimal.js": "^10.6.0",
+    "drizzle-orm": "^0.45.0",
+    "hono": "^4.10.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}

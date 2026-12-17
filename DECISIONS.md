@@ -1,0 +1,65 @@
+# DECISIONS.md
+
+Choix d’implémentation et leurs alternatives écartées. Format : contexte → décision (alternative écartée).
+
+## Outillage
+
+- **D1 — Versions majeures.** Le registre propose des majeures très récentes (TS 7, Vite 8, Vitest 5, Hono 5, Zod 4). → On épingle des majeures éprouvées : TS 5.9, Vite 6, Vitest 3, Hono 4, `@hono/zod-openapi` 0.19 + Zod 3.25, ESLint 9. Exception : visx 4 (seule majeure compatible React 19). (Écarté : dernières majeures, moins de recul.)
+- **D2 — Packages en source.** `core` et `db` exportent directement leur TypeScript (`main: src/index.ts`) ; dev via `tsx`/Vite, prod via un bundle `esbuild` de l'API. (Écarté : `tsc -b` avec sorties `.d.ts` par package, plus de plomberie.)
+- **D3 — SQLite via `better-sqlite3`.** Pilote synchrone, mature, binaires précompilés. (Écarté : `node:sqlite`, encore expérimental et non supporté par Drizzle.)
+- **D4 — Dépendances ajoutées hors stack imposée** : `decimal.js` (calculs exacts), `@node-rs/argon2` (hachage du mot de passe, binaire précompilé), `@hono/node-server` (serveur Node pour Hono), `@hono/swagger-ui` (page `/docs`), `@fontsource-variable/inter` (police auto-hébergée, aucun appel réseau), `esbuild` (bundle prod de l'API), `tsx` (exécution TS), `@visx/*` + `d3-sankey` + `d3-shape` (dépendance transitive de visx utilisée pour les courbes).
+
+## Modèle et ingestion
+
+- **D10 — Identifiants ASCII.** Les énumérations d'API sont en ASCII (`depense`, `interet`, `epargne`, `a_arreter`, `declare`…) ; les libellés accentués vivent dans l'UI. (Écarté : accents dans les valeurs, fragiles pour les agents et les URL.)
+- **D11 — Montants et quantités signés.** `amount` = impact signé sur la trésorerie du compte (frais inclus, négatif = sortie) ; `quantity` = variation signée de la détention (positive = entrée). `fee` est la part de frais, informative. Le validateur vérifie la cohérence type/signe et renvoie un `hint`. (Écarté : montants toujours positifs + signe déduit du type, ambigu pour les virements.)
+- **D12 — Ligne = (compte, actif).** Une ligne d'investissement est une position d'un actif dans un compte ; la trésorerie d'un compte est la ligne (compte, ∅). Un même ETF dans le PEA et le CTO donne deux lignes (sous-texte établissement · enveloppe). (Écarté : agrégation par actif, qui perd l'enveloppe.)
+- **D13 — Classe de la ligne « trésorerie ».** Chaque compte porte une `asset_class` pour sa ligne sans instrument (défaut selon le rôle : courant → Liquidités, épargne → Épargne). Permet un PEE ou un bien immobilier en valorisation déclarée sans instrument.
+- **D14 — Valorisation d'un actif = prix déclaré.** Une `valuation` portant un actif est une valeur unitaire (ex. valeur liquidative d'un FCPE) et sert de prix ; une `valuation` sans actif est le solde total du compte à cette date (fin de journée). Valeur du compte sans instrument = dernière valorisation + somme des montants postérieurs.
+- **D15 — Idempotence des prix et taux.** Clé naturelle (actif, horodatage) et (paire, horodatage) ; `external_id` optionnel. (Écarté : `external_id` obligatoire sur chaque point de prix, verbeux et inutile.)
+- **D16 — Références aux taxonomies par clé.** Classes et catégories sont référencées par `key` (`crypto`, `alimentation`…). Clé inconnue → erreur avec la liste des clés valides en `hint`. Taxonomies éditables (nom, couleur, ordre) mais pas créées via l'API en V1 (le prompt ne prévoit que GET/PATCH).
+- **D17 — Annulation d'un lot.** Chaque écriture d'un lot est journalisée (`import_changes` : création ou état précédent). L'annulation rejoue le journal à l'envers ; refusée avec erreur structurée si une ligne créée est encore référencée par un autre lot.
+- **D18 — Jetons API.** Jetons à forte entropie (`pop_…`) stockés en SHA-256 ; argon2 réservé au mot de passe (secret à faible entropie). Le seed se connecte par mot de passe, crée un jeton `seed` à scope `write`, puis ingère en Bearer (chemin agent).
+
+- **D18b — Rôle et visibilité appartiennent à l'utilisateur.** Après création d'un compte, une ré-ingestion ne modifie plus `role` ni `hidden` (réglés dans l'interface). Un compte masqué sort de tous les agrégats (patrimoine, positions, flux) mais ses transactions restent listées.
+- **D19 — Prix « date seule ».** Horodatés à minuit (Paris) de la date donnée ; tout point horaire ultérieur du même jour le complète. (Écarté : 16 h UTC, qui plaçait le cours du jour dans le futur et bloquait le fournisseur horaire.)
+
+## Calculs (précisions de §7, sans réinterprétation)
+
+- **D20 — Flux par ligne.** Flux de la ligne actif : achat/apport = +q×prix (cours de la transaction), vente/retrait = −q×prix, dividende rattaché à un actif = −montant (la valeur part vers la trésorerie). Flux de la ligne trésorerie : tous les montants sauf `interet` et `dividende` sans actif (rendement). Aux niveaux compte/classe/global, les flux internes se compensent ; les frais restent un flux sortant, donc **non déduits** de la variation (§7.5).
+- **D21 — Dettes.** Valeur d'une ligne de dette = −capital restant dû ; toute variation de capital est un flux : une dette n'a jamais de « variation de marché ». Le remboursement sur le compte courant est un flux sortant ; le coût des intérêts apparaît donc comme une dépense, pas comme une contre-performance.
+- **D22 — Première valorisation = apport.** Le solde d'ouverture d'un compte (première valorisation d'une ligne partie de zéro) est compté comme flux entrant, pour ne pas apparaître comme un gain.
+- **D23 — TWR, cas limite de la sortie totale.** Convention §7.4 (flux en début de journée). Si la ligne est soldée dans la journée (V_jour = 0) ou si `V_veille + F_jour ≤ 0`, on applique la convention fin de journée `r = (V_jour − F_jour)/V_veille − 1` (et `r = 0` si `V_veille = 0`). Sans cela, une vente totale donnerait −100 %.
+- **D24 — PRU en EUR.** PRU = moyenne pondérée des coûts d'achat convertis en EUR au taux du jour d'achat, hors frais ; remis à zéro quand la quantité revient à 0. La +/− value € inclut donc l'effet de change.
+- **D25 — +/− value agrégée.** Classe/global : somme des +/− values € des lignes, rapportée à la somme des bases de coût (q×PRU pour les lignes cotées, apports nets pour les lignes sans instrument).
+- **D26 — Répartition d'une ligne** = valeur / valeur de sa classe (niveau parent, §7.2) ; d'une classe = valeur / total des actifs.
+- **D27 — Début de période.** Valeur de départ = clôture de la veille du premier jour : 1J = hier, 7J = J−7, 1M/3M/6M/1A = même quantième, YTD = 31/12, TOUT = 0 avant le premier mouvement.
+- **D28 — Lignes soldées.** Masquées dans les positions (valeur nulle), mais leurs flux et performances restent dans les agrégats de classe et global sur la période.
+- **D29 — Investi et Sankey.** Investi = −Σ montants des virements internes des comptes courants dont la jambe opposée (`transfer_group`) est sur un compte épargne/investissement. Le Sankey ventile les destinations positives par compte ; une destination nette négative (retrait d'épargne) devient une source « Puisé dans l'épargne », comme l'excédent dépenses > revenus. Les remboursements de dette (ni dépense ni investissement) forment un nœud de destination « Remboursement de dettes », sinon le solde « Resté sur les comptes courants » serait faux.
+- **D30 — Détection d'abonnements.** Sur les dépenses des comptes courants ayant un marchand ; montant ±15 % d'un prélèvement au suivant (une hausse ne casse pas la série) ; intervalles hebdo 7 j ±2, mensuel 30,4 j ±5, trimestriel 91 j ±10, annuel 365 j ±15 ; ≥ 3 occurrences (2 en annuel). Un abonnement déclaré par un agent est rattaché par marchand. Historique des montants recalculé à partir des prélèvements. Détecté mais en retard de plus d'un intervalle + tolérance → `arrete`.
+- **D31 — Série échantillonnée.** Au-delà d'un an, un point par semaine (dernier jour de la semaine), plus le dernier point. 1J : un point par heure sur 24 h.
+
+## Moteur
+
+- **D40 — Recalcul « incrémental » par compte.** Une écriture recalcule entièrement les comptes touchés (un prix touche les comptes qui détiennent l'actif). Coût mesuré négligeable (< 1 s pour 3 ans). (Écarté : recalcul à partir de la date minimale, plus fragile pour un gain nul à cette échelle.)
+- **D41 — Fournisseur simulé.** Marche aléatoire log-normale à graine fixe (hash actif + heure), volatilité par classe. Il ne complète que les heures postérieures au dernier prix connu ; un prix ingéré au même horodatage gagne toujours.
+
+- **D42 — Rafraîchissement chaque minute.** Le planificateur interroge le fournisseur chaque minute ; celui-ci ne produit que les heures manquantes (aucun effet si tout est à jour). Plus simple qu'un calage sur l'heure pleine, et un seed est complété sans attendre.
+- **D43 — Montants exposés au centime, pourcentages à 2 décimales.** La frontière API arrondit ; l'UI affiche ces valeurs telles quelles (héros arrondis à l'euro). Ainsi UI, API et MCP montrent des chiffres identiques (tests dédiés).
+
+## Interface
+
+- **D50 — Sélecteur de période** affiché sur Patrimoine et Investissements seulement (Flux a son sélecteur de mois, Abonnements n'a pas de période) ; la valeur vit dans l'URL et suit la navigation.
+- **D51 — Regroupement « Autres (n) » du donut calculé par l'API** (`allocation.donut`), pour qu'aucun calcul ne vive dans le front.
+- **D52 — Sankey sur mobile** : version compacte sans défilement (libellés sur deux lignes, hauteur accrue) plutôt qu'un défilement horizontal qui masquait les destinations.
+- **D53 — Transactions de la page Flux** limitées au mois sélectionné (cohérence avec les indicateurs) ; l'API permet toute plage.
+- **D54 — Mode discret** : touche « D » ; police Inter auto-hébergée ; icônes SVG dessinées à la main (aucune bibliothèque d'icônes).
+- **D55 — E2E sur le build de production** (API qui sert le front) avec une base dédiée peuplée par le seed via l'API ; animations coupées (`reducedMotion`) pour des captures stables.
+
+## Idées écartées
+
+- Courbe « valeur vs capital investi ».
+- Total des prélèvements des 30 prochains jours (calcul en front, non demandé).
+- Points horaires de démonstration poussés par le seed (le fournisseur simulé les produit dans la journée).
+- Création de classes/catégories via l'API (seulement GET/PATCH en V1).
+- Regroupement des positions par établissement ou enveloppe.
