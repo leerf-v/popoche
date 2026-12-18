@@ -28,6 +28,14 @@ pnpm seed
 
 Un second `pnpm seed` ne crée aucun doublon (idempotence par `external_id`).
 
+Vers un autre serveur, avec un jeton (Réglages › Accès API, scopes `read` + `write`) plutôt que le mot de passe :
+
+```bash
+cp .env.example .env
+```
+
+Renseigner `POPOCHE_URL` et `POPOCHE_TOKEN` dans `.env` (ignoré par git et Docker), lu par `pnpm seed` et `pnpm mcp`.
+
 Activer le garde-fou de commit (fichiers privés, termes listés dans un `.leak-denylist` local, secrets via [gitleaks](https://github.com/gitleaks/gitleaks)) :
 
 ```bash

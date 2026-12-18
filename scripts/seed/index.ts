@@ -23,8 +23,10 @@ async function request(
   return res;
 }
 
-async function main() {
-  // 1. Session par mot de passe, puis jeton d'agent dédié (scope write).
+/** Jeton fourni (POPOCHE_TOKEN), sinon session par mot de passe puis jeton dédié « seed ». */
+async function getToken(): Promise<string> {
+  const provided = process.env.POPOCHE_TOKEN?.trim();
+  if (provided) return provided;
   const login = await request('/v1/auth/login', {
     method: 'POST',
     body: JSON.stringify({ password: PASSWORD }),
@@ -44,6 +46,12 @@ async function main() {
       body: JSON.stringify({ name: 'seed', scopes: ['read', 'write'] }),
     })
   ).json()) as { token: string };
+  return token;
+}
+
+async function main() {
+  // 1. Authentification (jeton d'agent, scope write).
+  const token = await getToken();
 
   // 2. Génération déterministe puis ingestion par lots, dans l'ordre des dépendances.
   const today = todayParis();
@@ -88,6 +96,6 @@ async function main() {
 
 main().catch((e: unknown) => {
   console.error(e instanceof Error ? e.message : e);
-  console.error(`L'API est-elle lancée sur ${BASE} ? (pnpm dev)`);
+  console.error(`L'API est-elle joignable sur ${BASE} ? (pnpm dev, ou POPOCHE_URL dans .env)`);
   process.exit(1);
 });

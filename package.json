@@ -10,7 +10,7 @@
     "dev": "pnpm --parallel --filter @popoche/api --filter @popoche/web dev",
     "build": "pnpm --filter @popoche/web build && pnpm --filter @popoche/api build",
     "start": "pnpm --filter @popoche/api start",
-    "seed": "tsx scripts/seed/index.ts",
+    "seed": "tsx --env-file-if-exists=.env scripts/seed/index.ts",
     "recompute": "pnpm --filter @popoche/api recompute",
     "db:generate": "pnpm --filter @popoche/db generate",
     "test": "vitest run",
