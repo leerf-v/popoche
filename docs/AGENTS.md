@@ -4,12 +4,13 @@ Popoche est **alimenté** et **consulté** par des agents autant que par son uti
 
 ## Se connecter
 
-1. Créer un jeton dans **Réglages › Accès API** (`read` pour consulter, `read + write` pour ingérer).
-2. HTTP : `Authorization: Bearer <jeton>` sur `http://<hôte>:8787/v1/...` — ou passer par le serveur MCP.
+1. Créer un jeton dans **Réglages › Accès API** : `read` pour consulter, `write` pour aussi modifier (ingestion, annulation de lots, réglages ; la gestion des jetons reste réservée à l'interface). Le jeton n'est affiché qu'une fois.
+2. Le ranger dans `.env` à la racine du dépôt (`POPOCHE_URL`, `POPOCHE_TOKEN` ; modèle `.env.example`, ignoré par git et Docker). `pnpm mcp` et `pnpm seed` le lisent ; une variable déjà définie dans le shell est prioritaire.
+3. HTTP : `Authorization: Bearer <jeton>` sur `$POPOCHE_URL/v1/...` — ou passer par le serveur MCP.
 
 ### Serveur MCP (stdio)
 
-Configuration prête à copier (Claude Code : `.mcp.json` à la racine d'un projet, ou `claude mcp add`) :
+Configuration prête à copier (Claude Code : `.mcp.json` à la racine d'un projet, ou `claude mcp add`). Avec un `.env` renseigné, le bloc `env` est inutile :
 
 ```json
 {
@@ -66,4 +67,4 @@ Bonnes pratiques :
 - Toujours deux jambes pour un virement interne, avec le même `transfer_group`.
 - Décimaux en chaînes, signes conformes au tableau de `docs/INGESTION.md`.
 - Pour un compte sans détail de transactions (PEE, immobilier), pousser des `valuations` régulières.
-- Les prix poussés priment sur ceux du fournisseur : un agent peut alimenter les cours réels.
+- **Aucun cours n'est simulé en production** : pousser les `prices` de chaque actif coté (puis régulièrement) et les `fx_rates` vers l'EUR de chaque autre devise, sinon la valeur est fausse ou la valorisation échoue.

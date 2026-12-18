@@ -72,6 +72,10 @@ Variables (dans Portainer, jamais dans le dépôt) :
 
 La base SQLite (`popoche.db` + `-wal` + `-shm`) est créée au premier démarrage. Sauvegarde : copie de ces fichiers, ou export JSON dans Réglages.
 
+En production, aucun cours n'est simulé : prix et taux de change viennent uniquement de l'ingestion ([`docs/INGESTION.md`](docs/INGESTION.md)).
+
+**Repartir de zéro** : arrêter la stack, supprimer `popoche.db`, `popoche.db-wal` et `popoche.db-shm` dans le dossier de données, relancer. Recréer ensuite les jetons API (Réglages › Accès API).
+
 ## Architecture
 
 ```

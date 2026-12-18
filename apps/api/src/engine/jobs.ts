@@ -244,7 +244,15 @@ export function ensureSnapshotsFresh(deps: Deps): boolean {
 }
 
 /** Planificateur interne simple : vérifie chaque minute les tâches dues. */
-export function startScheduler(deps: Deps, log: (msg: string) => void = console.log): () => void {
+/**
+ * `simulatedMarket` : fournisseur simulé (démo, développement). Désactivé en production :
+ * les cours viennent alors uniquement de l'ingestion.
+ */
+export function startScheduler(
+  deps: Deps,
+  { simulatedMarket }: { simulatedMarket: boolean },
+  log: (msg: string) => void = console.log,
+): () => void {
   const { db } = deps.handle;
   let lastDay = '';
   let running = false;
@@ -255,9 +263,11 @@ export function startScheduler(deps: Deps, log: (msg: string) => void = console.
     try {
       const now = deps.clock.now();
       // Chaque minute : le fournisseur ne produit que les heures manquantes (rien si tout est à jour).
-      const r = await withLock(db, 'prices', 10 * 60_000, now, () => refreshPrices(deps));
-      if (r && r.prices + r.fx > 0)
-        log(`[planificateur] prix rafraîchis : ${r.prices} points, ${r.fx} taux`);
+      if (simulatedMarket) {
+        const r = await withLock(db, 'prices', 10 * 60_000, now, () => refreshPrices(deps));
+        if (r && r.prices + r.fx > 0)
+          log(`[planificateur] prix simulés : ${r.prices} points, ${r.fx} taux`);
+      }
       const today = deps.clock.today();
       if (today !== lastDay) {
         lastDay = today;

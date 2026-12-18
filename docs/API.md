@@ -44,4 +44,4 @@ Périodes : `1J` `7J` `1M` `3M` `6M` `YTD` `1A` `TOUT`. La valeur de départ est
 - Toute écriture recalcule les **snapshots quotidiens** (cache par jour × compte × actif) des comptes concernés, puis la détection d'abonnements.
 - `pnpm recompute` reconstruit tout le cache depuis la source de vérité.
 - Planificateur interne (verrou persistant anti-chevauchement) : rafraîchissement des prix chaque minute (le fournisseur ne produit que les heures manquantes), compactage quotidien des points horaires de plus de 48 h en une clôture, recalcul au changement de jour.
-- V1 : fournisseur de prix et de taux **simulé** (marche aléatoire à graine fixe, aucun appel réseau), derrière les interfaces `PriceProvider` / `FxProvider` (`apps/api/src/engine/provider.ts`).
+- V1 : fournisseur de prix et de taux **simulé** (marche aléatoire à graine fixe, aucun appel réseau), derrière les interfaces `PriceProvider` / `FxProvider` (`apps/api/src/engine/provider.ts`). **Hors production uniquement** (`NODE_ENV=production` le coupe) : en production, cours et taux viennent seulement de l'ingestion.

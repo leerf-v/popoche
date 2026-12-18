@@ -7,7 +7,30 @@ Popoche ne se connecte à aucune banque. Un **addon ou un agent externe** transf
 - `GET /v1/ingest/schema` — JSON Schema complet du lot.
 - `GET /v1/import-batches` — journal ; `DELETE /v1/import-batches/{id}` — annulation complète d'un lot.
 
-Authentification : `Authorization: Bearer <jeton>` avec le scope `write` (Réglages › Accès API).
+Authentification : `Authorization: Bearer <jeton>`. Jetons créés dans Réglages › Accès API : `read` (consulter) ou `write` (consulter **et** modifier : ingérer, annuler un lot, changer comptes et réglages ; seuls les jetons restent réservés à l'interface). L'ingestion exige `write`.
+
+## Démarrer
+
+1. Créer un jeton `write` dans Réglages › Accès API, puis le copier dans `.env` à la racine du dépôt (modèle : `.env.example`, fichier ignoré par git et Docker) :
+
+```bash
+cp .env.example .env
+```
+
+Renseigner `POPOCHE_URL` (ex. `http://<serveur>:8787`) et `POPOCHE_TOKEN`.
+
+2. Charger `.env` dans le shell, puis envoyer un lot **en dry-run** :
+
+```bash
+set -a; source .env; set +a
+```
+
+```bash
+curl -X POST "$POPOCHE_URL/v1/ingest?dry_run=true" -H "Authorization: Bearer $POPOCHE_TOKEN" -H 'Content-Type: application/json' -d @lot.json
+```
+
+3. Si `errors` est vide, renvoyer sans `dry_run`. Vérifier dans l'interface ou via `GET /v1/summary`.
+4. En cas d'erreur de fond : annuler le lot (`DELETE /v1/import-batches/{id}`), corriger, renvoyer.
 
 ## Règles générales
 
@@ -18,6 +41,7 @@ Authentification : `Authorization: Bearer <jeton>` avec le scope `write` (Régla
 | Décimaux | **Toujours en chaînes** : `"1234.56"`, `"-0.5"`, point décimal, sans séparateur de milliers. Un nombre JSON est refusé (précision). |
 | Dates | `AAAA-MM-JJ` (fuseau Europe/Paris). Horodatages : ISO 8601 (`2026-12-16T17:30:00Z`) ou date seule pour une valeur du jour. |
 | Devises | Codes en majuscules (`EUR`, `USD`). Montants stockés dans leur devise, convertis en EUR au taux du jour. |
+| Cours et taux | En production, **aucun cours n'est inventé** : la valeur d'un actif coté vient des `prices` poussés (le dernier connu fait foi), et toute devise autre que l'EUR exige des `fx_rates` vers l'EUR (sinon la valorisation échoue). Le fournisseur simulé ne tourne qu'en développement. |
 | Taxonomies | Classes d'actifs et catégories par **clé** (`crypto`, `alimentation`…). Clé inconnue → erreur listant les clés valides. |
 | Erreurs | Un élément invalide **ne bloque pas** les autres, sauf avec `atomic=true` (tout ou rien). |
 | Essai | `dry_run=true` : tout est validé et compté (créé / modifié / inchangé), rien n'est écrit. **Commencez toujours par là.** |
@@ -78,10 +102,10 @@ Authentification : `Authorization: Bearer <jeton>` avec le scope `write` (Régla
 `external_id`, `account_external_id`, `date`, `type`, `amount` (requis) · `asset_external_id`, `quantity`, `unit_price`, `currency`, `fee`, `label`, `merchant`, `category`, `transfer_group` (optionnels). Une catégorie modifiée dans l'interface n'est plus écrasée par une ré-ingestion.
 
 ### prices
-`asset_external_id`, `timestamp`, `price` (requis) · `granularity` (`horaire` | `quotidien`, déduite si absente). Les prix poussés sont **prioritaires** sur ceux du fournisseur.
+`asset_external_id`, `timestamp`, `price` (requis) · `granularity` (`horaire` | `quotidien`, déduite si absente). Seule source de cours en production : pousser au moins un prix par actif `marche`, puis régulièrement. En développement, ils priment sur le fournisseur simulé.
 
 ### fx_rates
-`base`, `quote`, `timestamp`, `rate` : unités de `quote` pour 1 `base` (USD→EUR : `0.92`).
+`base`, `quote`, `timestamp`, `rate` : unités de `quote` pour 1 `base` (USD→EUR : `0.92`). Obligatoire dès qu'un compte, un actif ou une transaction est dans une autre devise que l'EUR, à une date antérieure ou égale au premier mouvement.
 
 ### valuations
 `external_id`, `account_external_id`, `date`, `value` · `asset_external_id` optionnel.
@@ -117,7 +141,7 @@ Authentification : `Authorization: Bearer <jeton>` avec le scope `write` (Régla
 ```
 
 ```bash
-curl -X POST 'http://localhost:8787/v1/ingest?dry_run=true' \
+curl -X POST "$POPOCHE_URL/v1/ingest?dry_run=true" \
   -H "Authorization: Bearer $POPOCHE_TOKEN" -H 'Content-Type: application/json' \
   -d @lot.json
 ```
@@ -147,7 +171,7 @@ Codes : `validation_error`, `reference_not_found`, `sign_mismatch`, `unknown_cat
 Mêmes champs que le JSON, **à plat**, une ligne par élément. Séparateur `,` ou `;` (détecté sur l'en-tête), guillemets RFC 4180, UTF-8. Cellule vide = champ absent. Le passif d'un compte (`liability`) n'existe qu'en JSON.
 
 ```bash
-curl -X POST 'http://localhost:8787/v1/ingest/csv?entity=transactions&source=ma-banque&dry_run=true' \
+curl -X POST "$POPOCHE_URL/v1/ingest/csv?entity=transactions&source=ma-banque&dry_run=true" \
   -H "Authorization: Bearer $POPOCHE_TOKEN" -H 'Content-Type: text/csv' --data-binary @transactions.csv
 ```
 
@@ -179,3 +203,5 @@ pea,bk,PEA,PEA,investissement,EUR,
 ## Annulation d'un lot
 
 `DELETE /v1/import-batches/{id}` rejoue le journal du lot à l'envers : éléments créés supprimés, éléments modifiés restaurés, puis recalcul. Si un élément créé par ce lot est encore utilisé par un lot plus récent (ex. un compte), l'annulation est refusée (`409 batch_in_use`) : annulez d'abord les lots plus récents.
+
+Le lot reste au journal avec le statut `annule`. Les abonnements **détectés** automatiquement n'appartiennent à aucun lot : une annulation ne les supprime pas (ils passent `arrete` faute de prélèvements). Pour repartir d'une base vierge, voir le README (« Repartir de zéro »).

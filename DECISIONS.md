@@ -19,7 +19,7 @@ Choix d’implémentation et leurs alternatives écartées. Format : contexte �
 - **D15 — Idempotence des prix et taux.** Clé naturelle (actif, horodatage) et (paire, horodatage) ; `external_id` optionnel. (Écarté : `external_id` obligatoire sur chaque point de prix, verbeux et inutile.)
 - **D16 — Références aux taxonomies par clé.** Classes et catégories sont référencées par `key` (`crypto`, `alimentation`…). Clé inconnue → erreur avec la liste des clés valides en `hint`. Taxonomies éditables (nom, couleur, ordre) mais pas créées via l'API en V1 (seuls GET et PATCH sont exposés).
 - **D17 — Annulation d'un lot.** Chaque écriture d'un lot est journalisée (`import_changes` : création ou état précédent). L'annulation rejoue le journal à l'envers ; refusée avec erreur structurée si une ligne créée est encore référencée par un autre lot.
-- **D18 — Jetons API.** Jetons à forte entropie (`pop_…`) stockés en SHA-256 ; argon2 réservé au mot de passe (secret à faible entropie). Le seed se connecte par mot de passe, crée un jeton `seed` à scope `write`, puis ingère en Bearer (chemin agent).
+- **D18 — Jetons API.** Jetons à forte entropie (`pop_…`) stockés en SHA-256 ; argon2 réservé au mot de passe (secret à faible entropie). Le seed utilise `POPOCHE_TOKEN` s'il est défini ; sinon il se connecte par mot de passe, crée un jeton `seed` à scope `write`, puis ingère en Bearer (chemin agent). Interface : chaque jeton affiche toujours `read` et `write`, le scope absent barré.
 
 - **D18b — Rôle et visibilité appartiennent à l'utilisateur.** Après création d'un compte, une ré-ingestion ne modifie plus `role` ni `hidden` (réglés dans l'interface). Un compte masqué sort de tous les agrégats (patrimoine, positions, flux) mais ses transactions restent listées.
 - **D19 — Prix « date seule ».** Horodatés à minuit (Paris) de la date donnée ; tout point horaire ultérieur du même jour le complète. (Écarté : 16 h UTC, qui plaçait le cours du jour dans le futur et bloquait le fournisseur horaire.)
@@ -43,6 +43,7 @@ Choix d’implémentation et leurs alternatives écartées. Format : contexte �
 
 - **D40 — Recalcul « incrémental » par compte.** Une écriture recalcule entièrement les comptes touchés (un prix touche les comptes qui détiennent l'actif). Coût mesuré négligeable (< 1 s pour 3 ans). (Écarté : recalcul à partir de la date minimale, plus fragile pour un gain nul à cette échelle.)
 - **D41 — Fournisseur simulé.** Marche aléatoire log-normale à graine fixe (hash actif + heure), volatilité par classe. Il ne complète que les heures postérieures au dernier prix connu ; un prix ingéré au même horodatage gagne toujours.
+- **D41b — Aucune donnée inventée en production.** Le fournisseur simulé ne tourne que hors production (`NODE_ENV`) : en production, prix et taux viennent uniquement de l'ingestion. (Écarté : le garder avec des données réelles, il ajoutait de faux cours aux actifs réels.)
 
 - **D42 — Rafraîchissement chaque minute.** Le planificateur interroge le fournisseur chaque minute ; celui-ci ne produit que les heures manquantes (aucun effet si tout est à jour). Plus simple qu'un calage sur l'heure pleine, et un seed est complété sans attendre.
 - **D43 — Montants exposés au centime, pourcentages à 2 décimales.** La frontière API arrondit ; l'UI affiche ces valeurs telles quelles (héros arrondis à l'euro). Ainsi UI, API et MCP montrent des chiffres identiques (tests dédiés).
@@ -61,6 +62,7 @@ Choix d’implémentation et leurs alternatives écartées. Format : contexte �
 - **D56 — CI GitHub Actions.** À chaque push : typecheck, lint, tests (`ci.yml`, job `check`) ; puis, sur `main` uniquement, build de l’image publiée sur GHCR avec deux tags : `latest` (déployé) et le SHA du commit (retour arrière). E2E hors CI (navigateurs, durée).
 - **D57 — Déploiement manuel en pull.** Le serveur n’est pas exposé : Portainer lit `docker-compose.yml` depuis le dépôt et l’on déclenche « Pull and redeploy » à la main. (Écarté : webhook, qui exige un serveur joignable ; Watchtower ou GitOps en polling, mise à jour non choisie.)
 - **D58 — Un seul compose, configuré par l’environnement.** Image GHCR, mot de passe (`POPOCHE_PASSWORD`) et dossier de données (`POPOCHE_DATA_DIR`, volume nommé par défaut) fournis par Portainer : aucune valeur propre au serveur dans le dépôt.
+- **D60 — Secrets locaux dans `.env`.** `POPOCHE_URL` et `POPOCHE_TOKEN` dans un `.env` à la racine (ignoré par git et Docker, modèle `.env.example`), chargé par `tsx --env-file-if-exists` pour `pnpm seed` et `pnpm mcp`. (Écarté : dépendance `dotenv`, inutile avec Node 22.)
 - **D59 — Garde-fou anti-fuite.** Hook pre-commit (fichiers ignorés forcés, liste locale de termes, gitleaks), action gitleaks et push protection GitHub.
 
 ## Idées écartées

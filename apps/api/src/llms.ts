@@ -38,6 +38,7 @@ Erreurs : \`{ "error": { "code", "message", "path", "hint" } }\` — le \`hint\`
 - POST /v1/ingest?dry_run=true — lot JSON (institutions, accounts, assets, transactions, prices, fx_rates, valuations, subscriptions), idempotent par (source, external_id). Toujours tester en dry_run d'abord.
 - POST /v1/ingest/csv?entity=transactions&source=… — même schéma à plat.
 - GET /v1/ingest/schema — JSON Schema du lot.
+- Aucun cours n'est simulé en production : poussez les prices des actifs cotés et les fx_rates vers EUR de toute autre devise.
 - GET /v1/import-batches, DELETE /v1/import-batches/{id} — journal et annulation d'un lot.
 - PATCH /v1/transactions/{id} {category} — recatégoriser.
 - PATCH /v1/subscriptions/{id} {status} — detecte | actif | a_arreter | arrete | ignore.
