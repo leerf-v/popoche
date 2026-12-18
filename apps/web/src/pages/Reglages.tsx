@@ -284,16 +284,90 @@ function Accounts() {
   );
 }
 
+type Access = 'read' | 'write';
+const ACCESS: Record<Access, { label: string; detail: string }> = {
+  read: {
+    label: 'read',
+    detail: 'Consulter uniquement. Aucune donnée ne peut être ajoutée, modifiée ni supprimée.',
+  },
+  write: {
+    label: 'write',
+    detail:
+      'Consulter et modifier : importer, annuler des lots, changer comptes et réglages. Seule la gestion des jetons reste réservée à l’interface.',
+  },
+};
+const accessOf = (scopes: readonly string[]): Access =>
+  scopes.includes('write') ? 'write' : 'read';
+
+/** Toujours read et write : actif = plein avec ✓, inactif = vide, barré, avec ✕. */
+function Scope({ name, on }: { name: string; on: boolean }) {
+  return (
+    <span
+      className={cx(
+        'inline-flex h-5 items-center gap-1 rounded-full px-2 text-xs font-medium',
+        on ? 'bg-accent-soft text-accent' : 'border border-line text-ink-3 line-through',
+      )}
+    >
+      <span aria-hidden>{on ? '✓' : '✕'}</span>
+      {name}
+    </span>
+  );
+}
+
+function AccessBadge({ access }: { access: Access }) {
+  return (
+    <span
+      className="inline-flex gap-1"
+      aria-label={access === 'write' ? 'read et write' : 'read seulement'}
+    >
+      <Scope name="read" on />
+      <Scope name="write" on={access === 'write'} />
+    </span>
+  );
+}
+
+/** Presse-papiers : l'API moderne n'existe qu'en contexte sécurisé (HTTPS, localhost). Repli pour HTTP sur le LAN. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Repli ci-dessous.
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
+}
+
 function Tokens() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['tokens'], queryFn: api.tokens });
   const [name, setName] = useState('');
-  const [write, setWrite] = useState(false);
-  const [created, setCreated] = useState<string | null>(null);
+  const [access, setAccess] = useState<Access>('read');
+  const [created, setCreated] = useState<{ token: string; name: string; access: Access } | null>(
+    null,
+  );
+  const [copy, setCopy] = useState<'idle' | 'ok' | 'fail'>('idle');
   const create = useMutation({
-    mutationFn: () => api.createToken(name.trim(), write ? ['read', 'write'] : ['read']),
+    mutationFn: () =>
+      api.createToken(name.trim(), access === 'write' ? ['read', 'write'] : ['read']),
     onSuccess: (t) => {
-      setCreated(t.token);
+      setCreated({ token: t.token, name: name.trim(), access });
+      setCopy('idle');
       setName('');
       void qc.invalidateQueries({ queryKey: ['tokens'] });
     },
@@ -310,9 +384,7 @@ function Tokens() {
     <Section title="Accès API" className="scroll-mt-20">
       <div id="api" className="flex flex-col gap-4">
         <p className="max-w-2xl text-sm text-ink-2">
-          Jetons pour les agents (MCP, addons d’import). Scope{' '}
-          <code className="rounded bg-surface-2 px-1">read</code> pour consulter,{' '}
-          <code className="rounded bg-surface-2 px-1">write</code> pour ingérer. Documentation :{' '}
+          Jetons pour les agents (MCP, addons d’import). Documentation :{' '}
           <a href="/docs" className="text-accent underline underline-offset-2">
             /docs
           </a>{' '}
@@ -329,15 +401,15 @@ function Tokens() {
             onChange={(e) => setName(e.target.value)}
             className={cx(inputCls, 'w-64')}
           />
-          <label className="flex items-center gap-2 text-sm text-ink-2">
-            <input
-              type="checkbox"
-              checked={write}
-              onChange={(e) => setWrite(e.target.checked)}
-              className="size-4 accent-[var(--accent)]"
-            />
-            Écriture (ingestion)
-          </label>
+          <Segmented
+            label="Droits du jeton"
+            value={access}
+            onChange={setAccess}
+            options={[
+              { value: 'read', label: ACCESS.read.label },
+              { value: 'write', label: ACCESS.write.label },
+            ]}
+          />
           <button
             type="submit"
             disabled={!name.trim() || create.isPending}
@@ -346,27 +418,39 @@ function Tokens() {
             Créer le jeton
           </button>
         </form>
+        <p className={cx('-mt-2 text-sm', 'text-ink-3')}>{ACCESS[access].detail}</p>
         {created && (
           <div
             role="status"
             className="flex flex-col gap-2 rounded-md border border-accent-line/50 bg-accent-soft px-3 py-3 text-sm"
           >
-            <p className="font-medium">Copiez ce jeton maintenant : il ne sera plus affiché.</p>
+            <p className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">Jeton « {created.name} » créé</span>
+              <AccessBadge access={created.access} />
+            </p>
+            <p>Copiez-le maintenant : il ne sera plus affiché.</p>
             <div className="flex flex-wrap items-center gap-2">
-              <code className="rounded bg-surface px-2 py-1 font-mono text-xs break-all">
-                {created}
+              <code className="rounded bg-surface px-2 py-1 font-mono text-xs break-all select-all">
+                {created.token}
               </code>
               <button
                 type="button"
-                className={btnCls}
-                onClick={() => void navigator.clipboard?.writeText(created)}
+                className={cx(btnCls, copy === 'ok' && 'text-gain')}
+                onClick={() =>
+                  void copyText(created.token).then((ok) => setCopy(ok ? 'ok' : 'fail'))
+                }
               >
-                Copier
+                {copy === 'ok' ? 'Copié ✓' : 'Copier'}
               </button>
               <button type="button" className={btnCls} onClick={() => setCreated(null)}>
                 J’ai copié
               </button>
             </div>
+            {copy === 'fail' && (
+              <p className="text-loss">
+                Copie automatique impossible : sélectionnez le jeton puis ⌘C.
+              </p>
+            )}
           </div>
         )}
         {q.data && q.data.length > 0 && (
@@ -380,11 +464,7 @@ function Tokens() {
                   <span className="font-medium">{t.name}</span>{' '}
                   <code className="text-xs text-ink-3">{t.prefix}…</code>
                 </span>
-                {t.scopes.map((s) => (
-                  <Badge key={s} tone={s === 'write' ? 'accent' : 'neutral'}>
-                    {s}
-                  </Badge>
-                ))}
+                <AccessBadge access={accessOf(t.scopes)} />
                 <span className="text-xs text-ink-3">
                   {t.last_used_at
                     ? `Utilisé le ${dateTime.format(new Date(t.last_used_at))}`
