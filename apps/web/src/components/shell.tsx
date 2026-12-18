@@ -191,8 +191,10 @@ function useAuthGuard() {
   const qc = useQueryClient();
   const session = useQuery({ queryKey: ['session'], queryFn: api.session, staleTime: 60_000 });
   useEffect(() => {
-    if (session.data && !session.data.authenticated) void navigate({ to: '/connexion' });
-  }, [session.data, navigate]);
+    // Ne rediriger que sur une réponse à jour, jamais sur un « non connecté » en cache en cours de vérification.
+    if (session.data && !session.data.authenticated && !session.isFetching)
+      void navigate({ to: '/connexion' });
+  }, [session.data, session.isFetching, navigate]);
   useEffect(() => {
     const onUnauthorized = () => {
       qc.clear();

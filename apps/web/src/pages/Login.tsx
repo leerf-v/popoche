@@ -17,6 +17,9 @@ export function LoginPage() {
     setError(null);
     try {
       await api.login(password);
+      // Le cache contient encore « non connecté » (lu avant la connexion) : sans cette mise à jour,
+      // le garde de l'accueil le lirait et renverrait aussitôt ici.
+      qc.setQueryData(['session'], { authenticated: true });
       await qc.invalidateQueries();
       void navigate({ to: '/', search: { range: '1A' } });
     } catch {
