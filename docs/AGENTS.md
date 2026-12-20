@@ -28,7 +28,7 @@ Configuration prête à copier (Claude Code : `.mcp.json` à la racine d'un proj
 claude mcp add popoche --env POPOCHE_URL=http://localhost:8787 --env POPOCHE_TOKEN=pop_... -- pnpm --silent --dir /chemin/vers/popoche mcp
 ```
 
-Outils : `get_summary`, `get_history`, `get_positions`, `get_cashflow`, `list_transactions`, `list_subscriptions`, `get_ingest_schema`, `ingest`. Chaque outil renvoie exactement la réponse JSON de l'API (mêmes chiffres que l'interface). `ingest` est en **dry-run par défaut** : il faut `dry_run: false` pour écrire.
+Outils : `get_summary`, `get_history`, `get_history_breakdown`, `get_positions`, `get_cashflow`, `list_transactions`, `list_subscriptions`, `get_ingest_schema`, `ingest`. Chaque outil renvoie exactement la réponse JSON de l'API (mêmes chiffres que l'interface). `ingest` est en **dry-run par défaut** : il faut `dry_run: false` pour écrire.
 
 ## Concepts
 
@@ -48,6 +48,7 @@ Outils : `get_summary`, `get_history`, `get_positions`, `get_cashflow`, `list_tr
 
 - « Combien je possède ? » → `get_summary` (`net`, `gross`, `debts`).
 - « Comment ça évolue ? » → `get_history` + `get_summary` (`variation`, `variation_pct`).
+- « Quelle part pèsent mes fonds / cette ligne dans le temps ? » → `get_history_breakdown` (avec `class` pour le détail par ligne).
 - « Quelle ligne performe ? » → `get_positions` : comparer `variation_pct` (marché, sur la période) et `gain_pct` (prix de revient).
 - « Où part l'argent ? » → `get_cashflow` (`expenses_by_category`, `sankey`), `list_transactions`.
 - « Quels abonnements couper ? » → `list_subscriptions` (`annual_cost`, `latest_change`, statut `a_arreter`).

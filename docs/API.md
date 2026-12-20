@@ -13,6 +13,7 @@ Base `/v1`. Spécification OpenAPI 3.1 générée depuis les schémas Zod : `GET
 |---|---|
 | `GET /v1/summary?range=1A` | `net`, `gross`, `debts`, `start_net`, `net_flows`, `variation`, `variation_pct` (TWR), `start_date` |
 | `GET /v1/history?range=1A&metric=net\|brut` | `points[{ t, value }]`, `granularity` (`heure` pour 1J, `jour`, `semaine` au-delà d'un an), `start_value` |
+| `GET /v1/history/breakdown?range=1A&class=` | Actifs hors dettes ventilés : `series[{ key, name, kind }]` (une par classe, ou avec `class` une par ligne + `reste`), `points[{ t, total, class_total, values[], pcts[] }]` dans l'ordre des séries |
 | `GET /v1/allocation?level=class` · `?level=asset&class=crypto` | `items` (toutes les parts, % du parent), `donut` (parts < 2 % regroupées au-delà de 10 lignes), `total` |
 | `GET /v1/positions?range=1A` | `total`, `classes[]` → `lines[]`, chacun avec `value`, `gain`, `gain_pct`, `variation`, `variation_pct`, `allocation_pct` ; lignes : `unit_cost` (PRU), `quantity`, `total_value`, `share_pct` |
 | `GET /v1/cashflow?month=2026-11` | `income`, `expenses`, `saved`, `savings_rate_pct`, `invested`, `investment_rate_pct`, `for_others`, `income_by_category`, `expenses_by_category`, `sankey{ nodes, links }` |

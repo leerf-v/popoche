@@ -34,6 +34,7 @@ describe('serveur MCP', () => {
       [
         'get_cashflow',
         'get_history',
+        'get_history_breakdown',
         'get_ingest_schema',
         'get_positions',
         'get_summary',

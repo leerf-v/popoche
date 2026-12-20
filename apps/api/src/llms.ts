@@ -24,6 +24,7 @@ Erreurs : \`{ "error": { "code", "message", "path", "hint" } }\` — le \`hint\`
 
 - GET /v1/summary?range=1A — net, brut, dettes, variation (€, %)
 - GET /v1/history?range=1A&metric=net|brut — série (horaire 1J, quotidienne, hebdomadaire > 1 an)
+- GET /v1/history/breakdown?range=1A&class= — composition des actifs dans le temps (par classe, ou par ligne d'une classe + reste du patrimoine), valeurs et parts du total
 - GET /v1/allocation?level=class | ?level=asset&class=crypto — répartition
 - GET /v1/positions?range=1A — arbre global → classes → lignes (valeur, PRU, +/− value, variation, répartition, quote-part)
 - GET /v1/cashflow?month=2026-12 — revenus, dépenses, épargné, investi, taux, Sankey

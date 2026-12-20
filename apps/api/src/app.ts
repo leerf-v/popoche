@@ -11,6 +11,7 @@ import {
   CashflowTrend,
   CategoryItem,
   History,
+  HistoryBreakdown,
   ImportBatchItem,
   IngestPayloadDocumented,
   IngestResult,
@@ -65,6 +66,7 @@ import {
   eur,
   getAllocation,
   getHistory,
+  getHistoryBreakdown,
   getPositions,
   getSummary,
   loadPortfolio,
@@ -183,6 +185,23 @@ export function createApp(deps: Deps): OpenAPIHono<AppEnv> {
       responses: { 200: json(Summary, 'Résumé'), ...errors },
     }),
     (c) => c.json(getSummary(deps, c.req.valid('query').range), 200),
+  );
+
+  app.openapi(
+    createRoute({
+      method: 'get',
+      path: '/v1/history/breakdown',
+      tags: ['Lecture'],
+      summary: 'Évolution ventilée : par classe, ou par ligne d’une classe',
+      description:
+        'Actifs hors dettes. Sans `class` : une série par classe. Avec `class` : une série par ligne de la classe (petites lignes regroupées au-delà de 8) et « Reste du patrimoine ». Chaque point donne la valeur et la part du total des actifs. Quotidien, un point par semaine au-delà d’un an.',
+      request: { query: RangeQuery.extend({ class: z.string().optional() }) },
+      responses: { 200: json(HistoryBreakdown, 'Séries'), ...errors },
+    }),
+    (c) => {
+      const q = c.req.valid('query');
+      return c.json(getHistoryBreakdown(deps, q.range, q.class), 200);
+    },
   );
 
   app.openapi(

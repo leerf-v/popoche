@@ -84,6 +84,24 @@ export function createMcpServer(api: PopocheClient): McpServer {
   );
 
   server.registerTool(
+    'get_history_breakdown',
+    {
+      title: 'Évolution ventilée du patrimoine',
+      description:
+        'Composition des actifs (hors dettes) dans le temps : une série par classe d’actifs, ou, avec `class`, une série par ligne de la classe plus « Reste du patrimoine ». Chaque point donne la valeur et la part du total.',
+      inputSchema: {
+        range,
+        class: z
+          .string()
+          .optional()
+          .describe('Clé de classe (ex. fonds, crypto) pour le détail par ligne.'),
+      },
+    },
+    async ({ range: r, class: c }) =>
+      reply(await api.get(`/v1/history/breakdown${qs({ range: r, class: c })}`)),
+  );
+
+  server.registerTool(
     'get_positions',
     {
       title: 'Positions',

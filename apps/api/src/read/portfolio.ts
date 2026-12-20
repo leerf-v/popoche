@@ -15,6 +15,7 @@ import {
   unrealizedGain,
   type AllocationT,
   type Dec,
+  type HistoryBreakdownT,
   type HistoryT,
   type IsoDate,
   type PositionClassT,
@@ -298,6 +299,149 @@ function hourly(deps: Deps, p: Portfolio, keys: string[]): { t: string; value: s
     out.push({ t: iso, value: money(total) });
   }
   return out;
+}
+
+/**
+ * Historique des actifs (hors dettes) ventilé : par classe, ou par ligne au sein d'une classe
+ * (avec « Reste du patrimoine » pour situer la classe dans le total). Même pas de temps que /history.
+ */
+export function getHistoryBreakdown(
+  deps: Deps,
+  range: Range,
+  classKey: string | undefined,
+): HistoryBreakdownT {
+  return memo(deps, `breakdown:${range}:${classKey ?? ''}:${deps.clock.today()}`, () => {
+    const p = loadPortfolio(deps);
+    const s = startIndex(deps, p, range);
+    const first = Math.max(range === '1J' ? p.days - 2 : s.index, 0);
+    const idx: number[] = [];
+    for (let i = first; i < p.days; i++) idx.push(i);
+    const metas = assetKeys(p);
+    const sumAt = (keys: string[], i: number) =>
+      keys.reduce((a, k) => a.plus(p.values.get(k)![i]!), ZERO);
+    const totals = idx.map((i) =>
+      sumAt(
+        metas.map((m) => m.key),
+        i,
+      ),
+    );
+
+    type Group = {
+      key: string;
+      name: string;
+      sublabel: string | null;
+      color: string;
+      kind: 'class' | 'line' | 'other' | 'rest';
+      keys: string[];
+    };
+    let groups: Group[];
+    let cls: { key: string; name: string; color: string } | null = null;
+    const active = (g: Group) => idx.some((i) => !sumAt(g.keys, i).isZero());
+    const today = (g: Group) => sumAt(g.keys, p.days - 1);
+    const byToday = (a: Group, b: Group) => today(b).comparedTo(today(a));
+
+    if (!classKey) {
+      const byClass = new Map<string, string[]>();
+      for (const m of metas) byClass.set(m.classKey, [...(byClass.get(m.classKey) ?? []), m.key]);
+      groups = [...byClass.entries()]
+        .map(([k, keys]) => {
+          const c = classMeta(p, k);
+          return {
+            key: c.key,
+            name: c.name,
+            sublabel: null,
+            color: c.color,
+            kind: 'class' as const,
+            keys,
+          };
+        })
+        .filter(active)
+        .sort((a, b) => byToday(a, b) || classMeta(p, a.key).order - classMeta(p, b.key).order);
+    } else {
+      const c = classMeta(p, classKey);
+      cls = { key: c.key, name: c.name, color: c.color };
+      const inClass = metas.filter((m) => m.classKey === c.key);
+      const lines: Group[] = inClass
+        .map((m) => ({
+          key: m.key,
+          name: m.name,
+          sublabel: [m.institution, m.envelope].filter(Boolean).join(' · ') || null,
+          color: c.color,
+          kind: 'line' as const,
+          keys: [m.key],
+        }))
+        .filter(active)
+        .sort(byToday);
+      // Au-delà de 8 lignes, regroupe celles qui ne dépassent jamais 2 % de la classe.
+      const classTotals = idx.map((i) =>
+        sumAt(
+          inClass.map((m) => m.key),
+          i,
+        ),
+      );
+      const small =
+        lines.length > 8
+          ? lines.filter((g) =>
+              idx.every((i, j) => sumAt(g.keys, i).abs().lte(classTotals[j]!.abs().times('0.02'))),
+            )
+          : [];
+      groups = lines.filter((g) => !small.includes(g));
+      if (small.length > 1)
+        groups.push({
+          key: 'autres',
+          name: `Autres (${small.length})`,
+          sublabel: null,
+          color: c.color,
+          kind: 'other',
+          keys: small.flatMap((g) => g.keys),
+        });
+      else groups.push(...small);
+      const rest = metas.filter((m) => m.classKey !== c.key).map((m) => m.key);
+      const restGroup: Group = {
+        key: 'reste',
+        name: 'Reste du patrimoine',
+        sublabel: null,
+        color: '#8A8A8B',
+        kind: 'rest',
+        keys: rest,
+      };
+      if (rest.length && active(restGroup)) groups.push(restGroup);
+    }
+
+    const points = idx.map((i, j) => {
+      const values = groups.map((g) => sumAt(g.keys, i));
+      const inClass = groups.filter((g) => g.kind !== 'rest' && cls);
+      return {
+        t: addDays(p.origin, i),
+        total: money(totals[j]!),
+        class_total: cls
+          ? money(
+              sumAt(
+                inClass.flatMap((g) => g.keys),
+                i,
+              ),
+            )
+          : null,
+        values: values.map(money),
+        pcts: values.map((v) => pct(ratio(v, totals[j]!)) ?? '0.00'),
+      };
+    });
+    const sampled = sampleWeekly(points);
+    return {
+      range,
+      granularity: sampled.length < points.length ? 'semaine' : 'jour',
+      currency: 'EUR',
+      class: cls,
+      series: groups.map(({ key, name, sublabel, color, kind }) => ({
+        key,
+        name,
+        sublabel,
+        color,
+        kind,
+      })),
+      points: sampled,
+    };
+  });
 }
 
 function classMeta(p: Portfolio, key: string) {

@@ -212,6 +212,29 @@ describe('lecture', () => {
     expect(into).toBeCloseTo(out, 2);
   });
 
+  it('évolution ventilée : par classe, puis par ligne avec le reste du patrimoine', async () => {
+    const { call } = await makeApp();
+    await call('POST', '/v1/ingest', miniBatch());
+    const sum = (xs: string[]) => xs.reduce((a, x) => a + Number(x), 0);
+    const root = (await call('GET', '/v1/history/breakdown?range=1A')).json as J;
+    const series = root.series as J[];
+    expect(series.every((s) => s.kind === 'class')).toBe(true);
+    const last = (root.points as J[]).at(-1)!;
+    const allocation = (await call('GET', '/v1/allocation?level=class')).json as J;
+    expect(last.total).toBe((allocation.total as J).amount);
+    expect(sum(last.values as string[])).toBeCloseTo(Number(last.total), 2);
+    expect(last.class_total).toBeNull();
+
+    const key = series[0]!.key as string;
+    const one = (await call('GET', `/v1/history/breakdown?range=1A&class=${key}`)).json as J;
+    expect((one.class as J).key).toBe(key);
+    const kinds = (one.series as J[]).map((s) => s.kind);
+    expect(kinds.filter((k) => k === 'rest').length).toBeLessThanOrEqual(1);
+    const p = (one.points as J[]).at(-1)!;
+    expect(sum(p.values as string[])).toBeCloseTo(Number(p.total), 2);
+    expect(p.class_total).toBe((last.values as string[])[0]);
+  });
+
   it('date de début d’analyse : borne la période TOUT, sans toucher aux données', async () => {
     const { call, tokens } = await makeApp();
     await call('POST', '/v1/ingest', miniBatch());

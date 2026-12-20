@@ -4,6 +4,7 @@ import type {
   ApiErrorT,
   CashflowT,
   CashflowTrendT,
+  HistoryBreakdownT,
   HistoryT,
   ImportBatchItemT,
   PositionsT,
@@ -80,6 +81,8 @@ export const api = {
   summary: (range: Range) => request<SummaryT>(`/v1/summary${qs({ range })}`),
   history: (range: Range, metric: 'net' | 'brut') =>
     request<HistoryT>(`/v1/history${qs({ range, metric })}`),
+  historyBreakdown: (range: Range, cls: string | undefined) =>
+    request<HistoryBreakdownT>(`/v1/history/breakdown${qs({ range, class: cls })}`),
   allocation: (cls?: string) =>
     request<AllocationResponse>(
       `/v1/allocation${qs(cls ? { level: 'asset', class: cls } : { level: 'class' })}`,

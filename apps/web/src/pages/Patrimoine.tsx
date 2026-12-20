@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Donut } from '../charts/Donut';
 import { LineChart } from '../charts/LineChart';
+import { REST_FILL, StackedChart, shade, type StackSeries } from '../charts/StackedChart';
 import { IconChevron } from '../components/icons';
 import { PageHeader, PeriodPicker } from '../components/shell';
 import {
@@ -30,13 +31,9 @@ const RANGE_LABEL: Record<string, string> = {
 };
 
 export function PatrimoinePage() {
-  const { range, metric = 'net', cls } = useSearch({ from: '/app/' });
+  const { range, cls } = useSearch({ from: '/app/' });
   const navigate = useNavigate({ from: '/' });
   const summary = useQuery({ queryKey: ['summary', range], queryFn: () => api.summary(range) });
-  const history = useQuery({
-    queryKey: ['history', range, metric],
-    queryFn: () => api.history(range, metric),
-  });
 
   return (
     <div className="flex flex-col gap-6">
@@ -96,47 +93,269 @@ export function PatrimoinePage() {
       </section>
 
       {/* 2. Courbe d'évolution */}
-      <section className="card p-4 sm:p-6" aria-label="Évolution du patrimoine">
-        <header className="mb-2 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold tracking-[-0.015em]">Évolution</h2>
-          <Segmented
-            size="sm"
-            label="Série affichée"
-            value={metric}
-            onChange={(m) =>
-              void navigate({
-                search: (p) => ({ ...p, metric: m === 'net' ? undefined : m }),
-                replace: true,
-              })
-            }
-            options={[
-              { value: 'net', label: 'Net' },
-              { value: 'brut', label: 'Brut' },
-            ]}
-          />
-        </header>
-        {history.isError ? (
-          <ErrorState error={history.error} onRetry={() => void history.refetch()} />
-        ) : !history.data ? (
-          <Skeleton className="h-[300px] w-full" />
-        ) : history.data.points.length < 2 ? (
-          <EmptyState title="Pas encore d’historique">
-            Les sous-sous arrivent : importez des mouvements pour voir la courbe se dessiner.
-          </EmptyState>
-        ) : (
-          <LineChart
-            points={history.data.points}
-            startValue={history.data.start_value}
-            granularity={history.data.granularity}
-            height={300}
-            label={`Évolution du patrimoine ${metric === 'net' ? 'net' : 'brut'}`}
-            animateKey={`${range}-${metric}`}
-          />
-        )}
-      </section>
+      <Evolution />
 
       {/* 3. Répartition */}
       <Allocation cls={cls} onDrill={(k) => void navigate({ search: (p) => ({ ...p, cls: k }) })} />
+    </div>
+  );
+}
+
+function Evolution() {
+  const { metric = 'net', cls, view, unit } = useSearch({ from: '/app/' });
+  const navigate = useNavigate({ from: '/' });
+  const detail = view === 'detail';
+  const set = (patch: Record<string, string | undefined>) =>
+    void navigate({ search: (p) => ({ ...p, ...patch }), replace: true });
+
+  return (
+    <section className="card p-4 sm:p-6" aria-label="Évolution du patrimoine">
+      <header className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex min-h-8 items-center gap-1 text-lg font-semibold tracking-[-0.015em]">
+          {detail && cls ? (
+            <nav aria-label="Niveau affiché" className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => void navigate({ search: (p) => ({ ...p, cls: undefined }) })}
+                className="text-ink-3 transition-colors hover:text-ink"
+              >
+                Évolution
+              </button>
+              <IconChevron width={16} height={16} className="text-ink-3" />
+              <ClassName cls={cls} />
+            </nav>
+          ) : (
+            <h2>Évolution</h2>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {detail ? (
+            <Segmented
+              size="sm"
+              label="Unité"
+              value={unit === 'pct' ? 'pct' : 'eur'}
+              onChange={(u) => set({ unit: u === 'pct' ? 'pct' : undefined })}
+              options={[
+                { value: 'eur', label: '€', title: 'Montants empilés' },
+                { value: 'pct', label: '%', title: 'Part du patrimoine (actifs)' },
+              ]}
+            />
+          ) : (
+            <Segmented
+              size="sm"
+              label="Série affichée"
+              value={metric}
+              onChange={(m) => set({ metric: m === 'net' ? undefined : m })}
+              options={[
+                { value: 'net', label: 'Net' },
+                { value: 'brut', label: 'Brut' },
+              ]}
+            />
+          )}
+          <Segmented
+            size="sm"
+            label="Vue"
+            value={detail ? 'detail' : 'total'}
+            onChange={(v) => set({ view: v === 'detail' ? 'detail' : undefined })}
+            options={[
+              { value: 'total', label: 'Total' },
+              { value: 'detail', label: 'Détail' },
+            ]}
+          />
+        </div>
+      </header>
+      {detail ? <Breakdown /> : <TotalCurve />}
+    </section>
+  );
+}
+
+function ClassName({ cls }: { cls: string }) {
+  const q = useQuery({
+    queryKey: ['allocation', cls],
+    queryFn: () => api.allocation(cls),
+  });
+  return <span>{q.data?.class?.name ?? '…'}</span>;
+}
+
+function TotalCurve() {
+  const { range, metric = 'net' } = useSearch({ from: '/app/' });
+  const history = useQuery({
+    queryKey: ['history', range, metric],
+    queryFn: () => api.history(range, metric),
+  });
+  if (history.isError)
+    return <ErrorState error={history.error} onRetry={() => void history.refetch()} />;
+  if (!history.data) return <Skeleton className="h-[300px] w-full" />;
+  if (history.data.points.length < 2)
+    return (
+      <EmptyState title="Pas encore d’historique">
+        Les sous-sous arrivent : importez des mouvements pour voir la courbe se dessiner.
+      </EmptyState>
+    );
+  return (
+    <LineChart
+      points={history.data.points}
+      startValue={history.data.start_value}
+      granularity={history.data.granularity}
+      height={300}
+      label={`Évolution du patrimoine ${metric === 'net' ? 'net' : 'brut'}`}
+      animateKey={`${range}-${metric}`}
+    />
+  );
+}
+
+function Breakdown() {
+  const { range, cls, unit } = useSearch({ from: '/app/' });
+  const navigate = useNavigate({ from: '/' });
+  const q = useQuery({
+    queryKey: ['history-breakdown', range, cls ?? null],
+    queryFn: () => api.historyBreakdown(range, cls),
+    placeholderData: (prev) => prev,
+  });
+  const [active, setActive] = useState<number | null>(null);
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const data = q.data;
+  const eur = unit !== 'pct';
+  // En € au niveau d'une classe : ses lignes seules (progression) ; en % : avec le reste du
+  // patrimoine (part de chaque ligne dans le total).
+  const shown = useMemo(
+    () =>
+      data
+        ? data.series.map((s, i) => ({ s, i })).filter(({ s }) => !(eur && s.kind === 'rest'))
+        : [],
+    [data, eur],
+  );
+  const points = useMemo(
+    () =>
+      data?.points.map((p) => ({
+        ...p,
+        values: shown.map(({ i }) => p.values[i]!),
+        pcts: shown.map(({ i }) => p.pcts[i]!),
+      })) ?? [],
+    [data, shown],
+  );
+  const series: StackSeries[] = useMemo(() => {
+    if (!data) return [];
+    let line = 0;
+    return shown.map(({ s }) => ({
+      key: s.key,
+      name: s.name,
+      fill:
+        s.kind === 'rest'
+          ? REST_FILL
+          : s.kind === 'other'
+            ? shade(s.color, 7)
+            : s.kind === 'line'
+              ? shade(s.color, line++)
+              : s.color,
+      clickable: s.kind === 'class',
+    }));
+  }, [data, shown]);
+
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
+  if (!data) return <Skeleton className="h-[300px] w-full" />;
+  if (data.points.length < 2 || data.series.length === 0)
+    return (
+      <EmptyState title="Pas encore d’historique">
+        Importez des mouvements pour voir la composition du patrimoine évoluer.
+      </EmptyState>
+    );
+
+  const drill = (key: string) => {
+    setHighlight(null);
+    setActive(null);
+    void navigate({ search: (p) => ({ ...p, cls: key }) });
+  };
+  const point = points[active ?? points.length - 1]!;
+  const stale = q.isPlaceholderData;
+
+  return (
+    <div className={cx('transition-opacity duration-150', stale && 'opacity-60')}>
+      <StackedChart
+        series={series}
+        points={points}
+        unit={eur ? 'eur' : 'pct'}
+        height={300}
+        label={
+          data.class
+            ? `Évolution des lignes ${data.class.name} dans le patrimoine`
+            : 'Évolution du patrimoine par classe'
+        }
+        animateKey={`${range}-${cls ?? 'root'}-${unit ?? 'eur'}`}
+        active={active}
+        onActive={setActive}
+        highlight={highlight}
+        onHighlight={setHighlight}
+        onSelect={drill}
+      />
+      <div className="mt-4 flex items-baseline justify-between gap-3 border-t border-line pt-3">
+        <p className="text-xs text-ink-3">
+          {active === null ? 'Aujourd’hui' : `Au ${formatFullDay(point.t)}`} · actifs hors dettes
+        </p>
+        <p className="flex gap-3 text-xs text-ink-3">
+          {data.class && point.class_total !== null && (
+            <span>
+              {data.class.name}{' '}
+              <Money value={point.class_total} decimals={0} className="text-ink" />
+            </span>
+          )}
+          <span>
+            Patrimoine <Money value={point.total} decimals={0} className="text-ink" />
+          </span>
+        </p>
+      </div>
+      <ul
+        aria-label="Légende"
+        className="mt-1 grid grid-cols-1 gap-x-6 md:grid-cols-2 2xl:grid-cols-3"
+      >
+        {shown.map(({ s }, i) => {
+          const sv = series[i]!;
+          const content = (
+            <>
+              <Swatch color={sv.fill} className="size-3" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{s.name}</span>
+                {s.sublabel && (
+                  <span className="block truncate text-xs text-ink-3">{s.sublabel}</span>
+                )}
+              </span>
+              <span className="flex flex-col items-end">
+                <Money value={point.values[i]!} decimals={0} className="text-sm" />
+                <span className="num text-xs text-ink-3">
+                  {formatPct(point.pcts[i]!, { signed: false, decimals: 1 })}
+                </span>
+              </span>
+              {sv.clickable && <IconChevron width={14} height={14} className="text-ink-3" />}
+            </>
+          );
+          const rowCls = cx(
+            'flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors duration-150',
+            highlight === s.key && 'bg-surface-2',
+            highlight !== null && highlight !== s.key && 'opacity-60',
+          );
+          return (
+            <li
+              key={s.key}
+              onPointerEnter={() => setHighlight(s.key)}
+              onPointerLeave={() => setHighlight(null)}
+            >
+              {sv.clickable ? (
+                <button
+                  type="button"
+                  className={cx(rowCls, 'hover:bg-surface-2')}
+                  onClick={() => drill(s.key)}
+                  onFocus={() => setHighlight(s.key)}
+                  onBlur={() => setHighlight(null)}
+                >
+                  {content}
+                </button>
+              ) : (
+                <div className={rowCls}>{content}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -150,7 +369,16 @@ function Allocation({
 }) {
   const q = useQuery({ queryKey: ['allocation', cls ?? null], queryFn: () => api.allocation(cls) });
   const [highlight, setHighlight] = useState<string | null>(null);
-  const data = q.data;
+  const data = useMemo(() => {
+    if (!q.data || !cls) return q.data;
+    // Lignes d'une classe : mêmes nuances que l'évolution détaillée.
+    const tint = new Map(q.data.items.map((it, i) => [it.key, shade(it.color, i)]));
+    const paint = <T extends { key: string; color: string }>(it: T): T => ({
+      ...it,
+      color: tint.get(it.key) ?? shade(it.color, 7),
+    });
+    return { ...q.data, items: q.data.items.map(paint), donut: q.data.donut.map(paint) };
+  }, [q.data, cls]);
 
   return (
     <section className="card p-4 sm:p-6" aria-label="Répartition">
@@ -195,7 +423,7 @@ function Allocation({
           Ajoutez des comptes et des mouvements via l’API d’ingestion.
         </EmptyState>
       ) : (
-        <div className="grid items-center gap-6 md:grid-cols-[260px_1fr] md:gap-10">
+        <div className="grid items-center gap-6 md:grid-cols-[260px_minmax(0,1fr)] md:gap-10">
           <div className="mx-auto">
             <Donut
               items={data.donut}

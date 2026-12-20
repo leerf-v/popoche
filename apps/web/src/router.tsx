@@ -28,6 +28,8 @@ export const patrimoineRoute = createRoute({
   validateSearch: z.object({
     metric: z.enum(['net', 'brut']).optional().catch(undefined),
     cls: z.string().optional().catch(undefined),
+    view: z.enum(['detail']).optional().catch(undefined),
+    unit: z.enum(['pct']).optional().catch(undefined),
   }),
   component: PatrimoinePage,
 });

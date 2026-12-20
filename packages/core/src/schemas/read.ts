@@ -64,6 +64,34 @@ export const History = z.object({
 });
 export type HistoryT = z.infer<typeof History>;
 
+export const BreakdownSeries = z.object({
+  key: z.string(),
+  name: z.string(),
+  sublabel: z.string().nullable(),
+  color: z.string().describe('Couleur de la classe (les lignes d’une classe la partagent).'),
+  kind: z
+    .enum(['class', 'line', 'other', 'rest'])
+    .describe('class · line · other (petites lignes regroupées) · rest (reste du patrimoine).'),
+});
+export const BreakdownPoint = z.object({
+  t: z.string(),
+  total: z.string().describe('Total des actifs (hors dettes) à cette date.'),
+  class_total: z.string().nullable().describe('Avec `class` : total de la classe à cette date.'),
+  values: z.array(z.string()).describe('Valeur de chaque série, dans l’ordre de `series`.'),
+  pcts: z.array(z.string()).describe('Part de chaque série dans le total des actifs (%).'),
+});
+export const HistoryBreakdown = z.object({
+  range: RangeEnum,
+  granularity: z.enum(['jour', 'semaine']),
+  currency: z.literal('EUR'),
+  class: z.object({ key: z.string(), name: z.string(), color: z.string() }).nullable(),
+  series: z
+    .array(BreakdownSeries)
+    .describe('Du bas vers le haut de la pile : plus grande valeur actuelle d’abord.'),
+  points: z.array(BreakdownPoint),
+});
+export type HistoryBreakdownT = z.infer<typeof HistoryBreakdown>;
+
 export const AllocationItem = z.object({
   key: z.string().describe('Clé de classe, ou identifiant de ligne "compte:actif".'),
   name: z.string(),
