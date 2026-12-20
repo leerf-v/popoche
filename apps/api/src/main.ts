@@ -43,12 +43,12 @@ if (existsSync(webDist)) {
 }
 
 ensureSnapshotsFresh(deps);
-// Cours simulés hors production uniquement : en production, aucune donnée inventée.
+// Aucun cours inventé par défaut, y compris en dev (la base locale est une copie réelle).
+// Démo uniquement : POPOCHE_SIMULATED_MARKET=on hors production.
+const simulatedMarket = !isProd && process.env.POPOCHE_SIMULATED_MARKET === 'on';
 const stop =
-  process.env.POPOCHE_SCHEDULER === 'off'
-    ? () => {}
-    : startScheduler(deps, { simulatedMarket: !isProd });
-if (isProd)
+  process.env.POPOCHE_SCHEDULER === 'off' ? () => {} : startScheduler(deps, { simulatedMarket });
+if (!simulatedMarket)
   console.log('[popoche] cours simulés désactivés : prix et taux viennent de l’ingestion.');
 
 const port = Number(process.env.POPOCHE_PORT ?? process.env.PORT ?? 8787);

@@ -1,11 +1,16 @@
 /**
- * `pnpm seed` : génère le jeu fictif déterministe et l'injecte via POST /v1/ingest (chemin agent),
- * jamais directement en base. Un second passage ne crée aucun doublon (idempotence par external_id).
+ * Données fictives des tests E2E et des captures : génère le jeu déterministe et l'injecte via
+ * POST /v1/ingest (chemin agent), jamais directement en base. Lancé uniquement par e2e/global-setup,
+ * vers l'instance E2E jetable : refuse de tourner sans POPOCHE_E2E=1 (jamais vers une vraie base).
  */
 import { todayParis, type IngestResultT } from '@popoche/core';
 import { generate } from './generate';
 
-const BASE = process.env.POPOCHE_URL ?? 'http://localhost:8787';
+if (process.env.POPOCHE_E2E !== '1' || !process.env.POPOCHE_URL) {
+  console.error('Données fictives réservées aux tests E2E (pnpm test:e2e).');
+  process.exit(1);
+}
+const BASE = process.env.POPOCHE_URL;
 const PASSWORD = process.env.POPOCHE_PASSWORD ?? 'popoche';
 const SOURCE = 'demo';
 
@@ -25,8 +30,6 @@ async function request(
 
 /** Jeton fourni (POPOCHE_TOKEN), sinon session par mot de passe puis jeton dédié « seed ». */
 async function getToken(): Promise<string> {
-  const provided = process.env.POPOCHE_TOKEN?.trim();
-  if (provided) return provided;
   const login = await request('/v1/auth/login', {
     method: 'POST',
     body: JSON.stringify({ password: PASSWORD }),

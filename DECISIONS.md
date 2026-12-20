@@ -62,7 +62,7 @@ Choix d’implémentation et leurs alternatives écartées. Format : contexte �
 - **D56 — CI GitHub Actions.** À chaque push : typecheck, lint, tests (`ci.yml`, job `check`) ; puis, sur `main` uniquement, build de l’image publiée sur GHCR avec deux tags : `latest` (déployé) et le SHA du commit (retour arrière). E2E hors CI (navigateurs, durée).
 - **D57 — Déploiement manuel en pull.** Le serveur n’est pas exposé : Portainer lit `docker-compose.yml` depuis le dépôt et l’on déclenche « Pull and redeploy » à la main. (Écarté : webhook, qui exige un serveur joignable ; Watchtower ou GitOps en polling, mise à jour non choisie.)
 - **D58 — Un seul compose, configuré par l’environnement.** Image GHCR, mot de passe (`POPOCHE_PASSWORD`) et dossier de données (`POPOCHE_DATA_DIR`, volume nommé par défaut) fournis par Portainer : aucune valeur propre au serveur dans le dépôt.
-- **D60 — Secrets locaux dans `.env`.** `POPOCHE_URL` et `POPOCHE_TOKEN` dans un `.env` à la racine (ignoré par git et Docker, modèle `.env.example`), chargé par `tsx --env-file-if-exists` pour `pnpm seed` et `pnpm mcp`. (Écarté : dépendance `dotenv`, inutile avec Node 22.)
+- **D60 — Secrets locaux dans `.env`.** `POPOCHE_URL` et `POPOCHE_TOKEN` dans un `.env` à la racine (ignoré par git et Docker, modèle `.env.example`), chargé par `tsx --env-file-if-exists` pour `pnpm mcp`. (Écarté : dépendance `dotenv`, inutile avec Node 22.)
 - **D59 — Garde-fou anti-fuite.** Hook pre-commit (fichiers ignorés forcés, liste locale de termes, gitleaks), action gitleaks et push protection GitHub.
 
 ## Modèle de données simplifié
@@ -79,6 +79,7 @@ Choix d’implémentation et leurs alternatives écartées. Format : contexte �
 - **D78 — Frais isolés = performance.** Un `frais` sur un placement (garde, réseau) réduit la performance, ce n'est plus un retrait (remplace D20 pour ce point). Sur un compte courant, un frais bancaire reste une `depense`.
 - **D79 — Date de début d'analyse.** Réglage global (`settings.analysis_start`, Réglages › Analyse) : la période TOUT part de cette date au lieu du premier mouvement. Simple borne d'affichage et de calcul de période : les données antérieures restent en base et dans les cumuls (valeur, PRU, +/− value).
 - **D80 — Évolution détaillée.** La carte Évolution bascule entre « Total » (courbe) et « Détail » (aires empilées des actifs hors dettes, par classe ; un clic descend dans une classe, en phase avec la Répartition). En € au niveau d'une classe : ses lignes seules (progression) ; en % : ses lignes + « Reste du patrimoine » (part de chaque ligne dans le total). Les lignes d'une classe prennent des nuances de sa couleur. Au-delà de 8 lignes, celles qui ne dépassent jamais 2 % de la classe sont regroupées. Une valeur négative (découvert) réduit la pile sans passer sous zéro.
+- **D81 — Itérer en local sur les vraies données.** La base de dev (`data/popoche.db`, ignorée) reçoit les mêmes lots d'ingestion que la prod : mêmes chiffres, chaque changement se voit avant de committer ; on ne pousse et ne déploie qu'une version validée. Aucun cours simulé par défaut, en dev comme en prod (`POPOCHE_SIMULATED_MARKET=on` pour une démo). Les données fictives (`scripts/seed`) ne servent plus qu'aux tests E2E et aux captures du dépôt public, et refusent de tourner hors E2E (`POPOCHE_E2E=1`) : plus de commande `pnpm seed`.
 
 ## Idées écartées
 

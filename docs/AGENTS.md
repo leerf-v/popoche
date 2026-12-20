@@ -5,7 +5,7 @@ Popoche est **alimenté** et **consulté** par des agents autant que par son uti
 ## Se connecter
 
 1. Créer un jeton dans **Réglages › Accès API** : `read` pour consulter, `write` pour aussi modifier (ingestion, annulation de lots, réglages ; la gestion des jetons reste réservée à l'interface). Le jeton n'est affiché qu'une fois.
-2. Le ranger dans `.env` à la racine du dépôt (`POPOCHE_URL`, `POPOCHE_TOKEN` ; modèle `.env.example`, ignoré par git et Docker). `pnpm mcp` et `pnpm seed` le lisent ; une variable déjà définie dans le shell est prioritaire.
+2. Le ranger dans `.env` à la racine du dépôt (`POPOCHE_URL`, `POPOCHE_TOKEN` ; modèle `.env.example`, ignoré par git et Docker). `pnpm mcp` le lit ; une variable déjà définie dans le shell est prioritaire.
 3. HTTP : `Authorization: Bearer <jeton>` sur `$POPOCHE_URL/v1/...` — ou passer par le serveur MCP.
 
 ### Serveur MCP (stdio)

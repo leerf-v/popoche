@@ -5,11 +5,11 @@ import { request } from '@playwright/test';
 const BASE_URL = 'http://localhost:8798';
 export const PASSWORD = 'e2e-secret';
 
-/** Peuple la base e2e par le chemin agent (seed → POST /v1/ingest), puis ouvre une session. */
+/** Peuple la base e2e de données fictives par le chemin agent (POST /v1/ingest), puis ouvre une session. */
 export default async function globalSetup() {
   execFileSync('npx', ['tsx', 'scripts/seed/index.ts'], {
     stdio: 'inherit',
-    env: { ...process.env, POPOCHE_URL: BASE_URL, POPOCHE_PASSWORD: PASSWORD },
+    env: { ...process.env, POPOCHE_E2E: '1', POPOCHE_URL: BASE_URL, POPOCHE_PASSWORD: PASSWORD },
   });
   const ctx = await request.newContext({ baseURL: BASE_URL });
   const res = await ctx.post('/v1/auth/login', { data: { password: PASSWORD } });

@@ -20,21 +20,15 @@ pnpm dev
 
 API sur http://localhost:8787 (doc : `/docs`, spec : `/v1/openapi.json`, agents : `/llms.txt`), interface sur http://localhost:5173. Mot de passe de développement : `popoche` (variable `POPOCHE_PASSWORD`).
 
-Dans un second terminal, peupler la base avec 3 ans de données fictives, **via l'API d'ingestion** :
+La base locale (`data/popoche.db`) s'alimente comme la prod, **via l'API d'ingestion** ([`docs/INGESTION.md`](docs/INGESTION.md)) : envoyer les mêmes lots en local et en prod garde les deux identiques, et chaque changement d'interface se voit sur les vraies données avant déploiement. Aucun cours n'est inventé, en dev comme en prod (démo seulement : `POPOCHE_SIMULATED_MARKET=on`).
 
-```bash
-pnpm seed
-```
-
-Un second `pnpm seed` ne crée aucun doublon (idempotence par `external_id`).
-
-Vers un autre serveur, avec un jeton (Réglages › Accès API, scopes `read` + `write`) plutôt que le mot de passe :
+Pour un agent (MCP) vers un autre serveur, avec un jeton (Réglages › Accès API) :
 
 ```bash
 cp .env.example .env
 ```
 
-Renseigner `POPOCHE_URL` et `POPOCHE_TOKEN` dans `.env` (ignoré par git et Docker), lu par `pnpm seed` et `pnpm mcp`.
+Renseigner `POPOCHE_URL` et `POPOCHE_TOKEN` dans `.env` (ignoré par git et Docker), lu par `pnpm mcp`.
 
 Activer le garde-fou de commit (fichiers privés, termes listés dans un `.leak-denylist` local, secrets via [gitleaks](https://github.com/gitleaks/gitleaks)) :
 
@@ -47,7 +41,6 @@ git config core.hooksPath .githooks
 | | |
 |---|---|
 | `pnpm dev` | API + front en développement |
-| `pnpm seed` | Données fictives déterministes → `POST /v1/ingest` |
 | `pnpm recompute` | Reconstruit le cache (snapshots, abonnements) depuis la source de vérité |
 | `pnpm test` | Tests unitaires (calculs) et d'intégration (API, MCP, docs) |
 | `pnpm test:e2e` | Build + Playwright : parcours clés et captures `docs/screenshots/` |
@@ -84,7 +77,7 @@ apps/web      React + Vite + TanStack Router/Query + Tailwind + Radix + visx/d3-
 apps/mcp      Serveur MCP fin au-dessus de l'API
 packages/core Domaine pur : schémas Zod, calculs (valeur, PRU, +/− value, TWR, flux, Sankey, abonnements)
 packages/db   Schéma Drizzle (SQLite), migrations, taxonomies par défaut
-scripts/seed  Générateur de données fictives
+scripts/seed  Données fictives des tests E2E et des captures (jamais vers une vraie base)
 docs/         INGESTION.md · API.md · AGENTS.md · screenshots/
 ```
 
