@@ -18,7 +18,6 @@ export interface CoreTransaction {
   unitPrice: string | null;
   amount: string;
   currency: string;
-  fee: string | null;
 }
 
 export interface CoreAccount {
@@ -56,8 +55,6 @@ export interface DayPoint {
   flowEur: Dec;
   /** Base de coût cumulée en EUR : quantité × PRU (ligne cotée) ou apports nets cumulés (ligne sans instrument). */
   costEur: Dec;
-  /** Frais cumulés en EUR. */
-  feesEur: Dec;
 }
 
 export interface PositionSeries {
@@ -89,15 +86,16 @@ function fxOrThrow(market: MarketData, ccy: string, date: IsoDate): Dec {
   return r;
 }
 
-/** Types dont le montant est du rendement (pas un flux) pour la ligne trésorerie. */
+/** Types dont le montant est du rendement (pas un flux) pour la ligne trésorerie : intérêts, dividendes, frais isolés (D72). */
 function isCashReturn(t: CoreTransaction): boolean {
-  return t.type === 'interet' || (t.type === 'dividende' && t.assetId === null);
+  return (
+    t.type === 'interet' || t.type === 'frais' || (t.type === 'dividende' && t.assetId === null)
+  );
 }
 
 interface AssetState {
   qty: Dec;
   cost: Dec;
-  fees: Dec;
   flow: Dec;
   lastUnit: Dec | null; // dernier prix de transaction (devise de cotation), repli si aucun prix
   prevValue: Dec;
@@ -146,7 +144,6 @@ export function computeAccountSeries(params: {
   let anchorValue: Dec | null = null;
   let anchorBase = ZERO;
   let cashCost = ZERO;
-  let cashFees = ZERO;
   let cashPrev = ZERO;
   let cashStarted = false;
 
@@ -162,8 +159,6 @@ export function computeAccountSeries(params: {
       cashSum = cashSum.plus(cashDelta);
       if (!isCashReturn(t)) cashFlowEur = cashFlowEur.plus(amountEur);
 
-      const feeEur = t.fee ? dec(t.fee).times(fxTx) : t.type === 'frais' ? amountEur.neg() : ZERO;
-
       if (t.assetId) {
         const asset = assets.get(t.assetId);
         if (!asset) throw new Error(`Actif inconnu ${t.assetId}`);
@@ -172,7 +167,6 @@ export function computeAccountSeries(params: {
           st = {
             qty: ZERO,
             cost: ZERO,
-            fees: ZERO,
             flow: ZERO,
             lastUnit: null,
             prevValue: ZERO,
@@ -184,7 +178,12 @@ export function computeAccountSeries(params: {
         const q = dec(t.quantity);
         if (!q.isZero()) {
           let unitEur: Dec;
-          if (t.unitPrice) {
+          const paid = (t.type === 'achat' || t.type === 'vente') && !amountEur.isZero();
+          if (paid) {
+            // Coût réel, frais inclus (D72) : la ligne reçoit exactement ce qui sort de la trésorerie.
+            unitEur = amountEur.neg().div(q);
+            st.lastUnit = unitEur.div(fxOrThrow(market, asset.currency, day));
+          } else if (t.unitPrice) {
             unitEur = dec(t.unitPrice).times(fxTx);
             st.lastUnit =
               t.currency === asset.currency
@@ -194,10 +193,10 @@ export function computeAccountSeries(params: {
             const p = market.price(t.assetId, day) ?? st.lastUnit ?? ZERO;
             unitEur = p.times(fxOrThrow(market, asset.currency, day));
           }
-          const flow = q.times(unitEur);
+          const flow = paid ? amountEur.neg() : q.times(unitEur);
           st.flow = st.flow.plus(flow);
           if (q.isPositive()) {
-            st.cost = st.cost.plus(flow); // PRU hors frais : moyenne pondérée des entrées
+            st.cost = st.cost.plus(flow); // PRU frais inclus : moyenne pondérée des entrées
           } else if (st.qty.isPositive()) {
             st.cost = st.cost.times(st.qty.plus(q)).div(st.qty); // une sortie ne modifie pas le PRU
           }
@@ -208,9 +207,6 @@ export function computeAccountSeries(params: {
           }
         }
         if (t.type === 'dividende') st.flow = st.flow.minus(amountEur); // la valeur part de la ligne vers la trésorerie
-        st.fees = st.fees.plus(feeEur);
-      } else {
-        cashFees = cashFees.plus(feeEur);
       }
     }
 
@@ -238,7 +234,6 @@ export function computeAccountSeries(params: {
         valueEur: cashValueEur,
         flowEur: cashFlowEur,
         costEur: cashCost,
-        feesEur: cashFees,
       });
     }
     cashPrev = cashValueEur;
@@ -260,7 +255,6 @@ export function computeAccountSeries(params: {
           valueEur,
           flowEur: st.flow,
           costEur: st.cost,
-          feesEur: st.fees,
         });
       }
       st.prevValue = valueEur;
@@ -317,7 +311,6 @@ function debtSeries(
       valueEur,
       flowEur: flow,
       costEur: cost,
-      feesEur: ZERO,
     });
     prevEur = valueEur;
   }

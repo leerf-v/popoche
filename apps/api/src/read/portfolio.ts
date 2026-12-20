@@ -1,5 +1,6 @@
 import { asc, gte } from 'drizzle-orm';
 import {
+  ONE,
   ZERO,
   addDays,
   dec,
@@ -48,7 +49,9 @@ interface PosMeta {
 interface LastState {
   qty: string;
   cost: Dec;
-  fees: Dec;
+  /** Valeur totale de la ligne (avant quote-part) et quote-part du jour. */
+  total: Dec;
+  share: Dec;
 }
 
 export interface Portfolio {
@@ -121,7 +124,12 @@ export function loadPortfolio(deps: Deps): Portfolio {
       v[i] = dec(r.valueEur);
       f[i] = dec(r.flowEur);
       if (r.date === today)
-        last.set(key, { qty: r.quantity, cost: dec(r.costEur), fees: dec(r.feesEur) });
+        last.set(key, {
+          qty: r.quantity,
+          cost: dec(r.costEur),
+          total: dec(r.totalEur),
+          share: dec(r.share),
+        });
     }
     return {
       today,
@@ -361,6 +369,12 @@ export function getAllocation(
   });
 }
 
+/** PRU = base de coût / quantité (identique à 100 % ou à ma quote-part). */
+function unitCost(st: LastState | undefined, assetId: string | null) {
+  if (!assetId || !st || dec(st.qty).isZero()) return null;
+  return { amount: st.cost.div(st.qty).toDecimalPlaces(4).toFixed(), currency: 'EUR' };
+}
+
 export function getPositions(deps: Deps, range: Range): PositionsT {
   return memo(deps, `positions:${range}:${deps.clock.today()}`, () => {
     const p = loadPortfolio(deps);
@@ -371,7 +385,6 @@ export function getPositions(deps: Deps, range: Range): PositionsT {
     const metrics = (keys: string[], parentValue: Dec | null) => {
       const value = keys.reduce((a, k) => a.plus(valueToday(p, k)), ZERO);
       const cost = keys.reduce((a, k) => a.plus(p.last.get(k)?.cost ?? ZERO), ZERO);
-      const fees = keys.reduce((a, k) => a.plus(p.last.get(k)?.fees ?? ZERO), ZERO);
       const g = unrealizedGain(value, cost);
       const perf = aggregate(p, keys, s.index);
       return {
@@ -381,7 +394,6 @@ export function getPositions(deps: Deps, range: Range): PositionsT {
         variation: eur(perf.variation),
         variation_pct: pct(perf.twr),
         allocation_pct: parentValue === null ? '100.00' : pct(ratio(value, parentValue)),
-        fees: eur(fees),
       };
     };
 
@@ -400,6 +412,9 @@ export function getPositions(deps: Deps, range: Range): PositionsT {
           account_id: m.accountId,
           asset_id: m.assetId,
           quantity: m.assetId ? (p.last.get(m.key)?.qty ?? null) : null,
+          unit_cost: unitCost(p.last.get(m.key), m.assetId),
+          total_value: eur(p.last.get(m.key)?.total ?? valueToday(p, m.key)),
+          share_pct: pct(p.last.get(m.key)?.share ?? ONE) ?? '100.00',
           ...metrics([m.key], classValue),
         }))
         .sort((a, b) => dec(b.value.amount).comparedTo(a.value.amount));

@@ -19,6 +19,16 @@ export function formatNumber(value: string, decimals = 2): string {
   return `${neg ? MINUS : ''}${group(i)}${f ? `,${f}` : ''}`;
 }
 
+/** Quantité : jusqu'à 8 décimales, zéros superflus retirés (« 1 760 », « 0,07697425 »). */
+export function formatQuantity(value: string): string {
+  const s = formatNumber(value, 8);
+  return s.includes(',') ? s.replace(/0+$/, '').replace(/,$/, '') : s;
+}
+
+/** Quote-part « 50 % » si entière, sinon « 33,33 % ». */
+export const shareDecimals = (pct: string | null): number =>
+  pct !== null && /\.00$/.test(pct) ? 0 : 2;
+
 export function formatMoney(
   value: string,
   opts: { decimals?: number; signed?: boolean; currency?: string } = {},

@@ -4,7 +4,9 @@ import { useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import {
   ACCOUNT_ROLES,
+  D,
   ROLE_LABELS,
+  todayParis,
   type AccountItemT,
   type ImportBatchItemT,
 } from '@popoche/core';
@@ -13,6 +15,7 @@ import {
   Badge,
   ErrorState,
   Money,
+  Pct,
   Section,
   Segmented,
   Skeleton,
@@ -20,6 +23,7 @@ import {
   cx,
 } from '../components/ui';
 import { api, type TaxonomyItemT } from '../lib/api';
+import { shareDecimals } from '../lib/format';
 import { usePrefs, type ThemePref } from '../lib/prefs';
 
 const inputCls =
@@ -213,8 +217,99 @@ function Taxonomies() {
   );
 }
 
+/** Quote-part datée : périodes « à partir du … : x % ». Avant la première : 100 %. */
+function OwnershipEditor({
+  account,
+  onSave,
+  onCancel,
+  pending,
+}: {
+  account: AccountItemT;
+  onSave: (o: AccountItemT['ownership']) => void;
+  onCancel: () => void;
+  pending: boolean;
+}) {
+  const [rows, setRows] = useState(
+    account.ownership.map((p) => ({ from: p.from, pct: new D(p.share).times(100).toFixed() })),
+  );
+  const valid = rows.every(
+    (r) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(r.from) &&
+      /^\d+([.,]\d+)?$/.test(r.pct) &&
+      new D(r.pct.replace(',', '.')).lte(100),
+  );
+  const set = (i: number, patch: Partial<(typeof rows)[number]>) =>
+    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <div className="col-span-full rounded-lg bg-surface-2/60 p-3 text-sm">
+      <p className="mb-2 text-ink-2">
+        Part du compte qui vous appartient. Avant la première date : 100 %. Tous les chiffres du
+        compte sont ramenés à cette part.
+      </p>
+      <ul className="mb-2 flex flex-col gap-2">
+        {rows.map((r, i) => (
+          <li key={i} className="flex flex-wrap items-center gap-2">
+            <span className="text-ink-3">À partir du</span>
+            <input
+              type="date"
+              aria-label="Date de début"
+              value={r.from}
+              onChange={(e) => set(i, { from: e.target.value })}
+              className={inputCls}
+            />
+            <input
+              inputMode="decimal"
+              aria-label="Quote-part en pourcent"
+              value={r.pct}
+              onChange={(e) => set(i, { pct: e.target.value })}
+              className={cx(inputCls, 'num w-20 text-right')}
+            />
+            <span className="text-ink-3">%</span>
+            <button
+              type="button"
+              onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
+              className="text-ink-3 hover:text-ink"
+            >
+              Retirer
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setRows((rs) => [...rs, { from: todayParis(), pct: '50' }])}
+          className="text-ink-2 hover:text-ink"
+        >
+          + Ajouter une période
+        </button>
+        <span className="flex-1" />
+        <button type="button" onClick={onCancel} className="text-ink-2 hover:text-ink">
+          Annuler
+        </button>
+        <button
+          type="button"
+          disabled={!valid || pending}
+          onClick={() =>
+            onSave(
+              rows.map((r) => ({
+                from: r.from,
+                share: new D(r.pct.replace(',', '.')).div(100).toFixed(),
+              })),
+            )
+          }
+          className="rounded-md bg-ink px-3 py-1.5 font-medium text-surface disabled:opacity-40"
+        >
+          Enregistrer
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Accounts() {
   const qc = useQueryClient();
+  const [editing, setEditing] = useState<string | null>(null);
   const q = useQuery({ queryKey: ['accounts'], queryFn: api.accounts });
   const m = useMutation({
     mutationFn: ({
@@ -222,7 +317,11 @@ function Accounts() {
       patch,
     }: {
       id: string;
-      patch: { role?: AccountItemT['role']; hidden?: boolean };
+      patch: {
+        role?: AccountItemT['role'];
+        hidden?: boolean;
+        ownership?: AccountItemT['ownership'];
+      };
     }) => api.patchAccount(id, patch),
     onSuccess: () => void qc.invalidateQueries(),
   });
@@ -239,7 +338,7 @@ function Accounts() {
               <li
                 key={a.id}
                 className={cx(
-                  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b border-line py-2.5 last:border-0 sm:grid-cols-[minmax(0,1fr)_120px_150px_110px]',
+                  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b border-line py-2.5 last:border-0 sm:grid-cols-[minmax(0,1fr)_120px_90px_150px_110px]',
                   a.hidden && 'opacity-60',
                 )}
               >
@@ -251,7 +350,28 @@ function Accounts() {
                       .join(' · ')}
                   </span>
                 </span>
-                <Money value={a.value.amount} className="text-right text-sm" />
+                <span className="text-right text-sm">
+                  <Money value={a.value.amount} />
+                  {a.share_pct !== '100.00' && (
+                    <span className="block text-xs text-ink-3">
+                      <Pct
+                        value={a.share_pct}
+                        signed={false}
+                        decimals={shareDecimals(a.share_pct)}
+                      />{' '}
+                      de <Money value={a.total_value.amount} />
+                    </span>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  aria-expanded={editing === a.id}
+                  aria-label={`Quote-part de ${a.name}`}
+                  onClick={() => setEditing(editing === a.id ? null : a.id)}
+                  className={cx(inputCls, 'num text-right')}
+                >
+                  <Pct value={a.share_pct} signed={false} decimals={shareDecimals(a.share_pct)} />
+                </button>
                 <select
                   aria-label={`Rôle de ${a.name}`}
                   value={a.role}
@@ -275,6 +395,19 @@ function Accounts() {
                   />
                   Visible
                 </label>
+                {editing === a.id && (
+                  <OwnershipEditor
+                    account={a}
+                    onSave={(ownership) =>
+                      m.mutate(
+                        { id: a.id, patch: { ownership } },
+                        { onSuccess: () => setEditing(null) },
+                      )
+                    }
+                    onCancel={() => setEditing(null)}
+                    pending={m.isPending}
+                  />
+                )}
               </li>
             ))}
           </ul>

@@ -24,7 +24,7 @@ import {
   cx,
 } from '../components/ui';
 import { api, type TaxonomyItemT } from '../lib/api';
-import { formatDay, formatMonth, share } from '../lib/format';
+import { formatDay, formatMonth, share, shareDecimals } from '../lib/format';
 
 export function FluxPage() {
   const search = useSearch({ from: '/app/flux' });
@@ -162,10 +162,25 @@ function Kpis({ data, inProgress }: { data: CashflowT | undefined; inProgress: b
       <Kpi className={cell(1)} label="Dépenses">
         <Money value={data.expenses.amount} decimals={0} />
       </Kpi>
-      <Kpi className={cell(2)} label="Épargné">
+      <Kpi
+        className={cell(2)}
+        label="Épargné"
+        sub={
+          data.for_others.amount !== '0.00' ? (
+            <>
+              {data.for_others.amount.startsWith('-') ? 'Reçu d’autrui ' : 'Après pour autrui '}
+              <Money
+                value={data.for_others.amount.replace(/^-/, '')}
+                decimals={0}
+                className="text-ink-2"
+              />
+            </>
+          ) : undefined
+        }
+      >
         <Money value={data.saved.amount} decimals={0} signed colored />
       </Kpi>
-      <Kpi className={cell(3)} label="Taux d’épargne" sub="(revenus − dépenses) / revenus">
+      <Kpi className={cell(3)} label="Taux d’épargne" sub="épargné / revenus">
         <Pct
           value={data.savings_rate_pct}
           signed={false}
@@ -445,6 +460,12 @@ function TxRow({
           signed
           colored={t.amount_eur.amount.startsWith('-') ? false : true}
         />
+        {t.share_pct && (
+          <span className="block text-xs font-normal text-ink-3">
+            dont <Pct value={t.share_pct} signed={false} decimals={shareDecimals(t.share_pct)} /> à
+            vous
+          </span>
+        )}
       </span>
     </li>
   );

@@ -183,7 +183,6 @@ export function miniBatch() {
         quantity: '10',
         unit_price: '100',
         amount: '-1001',
-        fee: '1',
       },
       {
         external_id: 'b2',
@@ -194,7 +193,7 @@ export function miniBatch() {
         quantity: '8',
         unit_price: '50',
         currency: 'USD',
-        amount: '-360',
+        amount: '-400',
       },
       {
         external_id: 'div',

@@ -114,7 +114,14 @@ export const api = {
   ) =>
     request<TaxonomyItemT>(`/v1/${kind}/${key}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   accounts: () => request<AccountItemT[]>('/v1/accounts'),
-  patchAccount: (id: string, patch: { role?: AccountItemT['role']; hidden?: boolean }) =>
+  patchAccount: (
+    id: string,
+    patch: {
+      role?: AccountItemT['role'];
+      hidden?: boolean;
+      ownership?: AccountItemT['ownership'];
+    },
+  ) =>
     request<AccountItemT>(`/v1/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   tokens: () => request<TokenItemT[]>('/v1/tokens'),
   createToken: (name: string, scopes: ('read' | 'write')[]) =>

@@ -13,7 +13,10 @@ import {
   dailyReturn,
   dec,
   decStr,
+  applyOwnership,
   detectSubscriptions,
+  ownershipTransfers,
+  shareAt,
   mergeDebtAnchors,
   money,
   pct,
@@ -23,6 +26,7 @@ import {
   unrealizedGain,
   type CoreTransaction,
   type MarketData,
+  type Dec,
   type PositionSeries,
   type CashflowTx,
   type ChargeInput,
@@ -59,7 +63,6 @@ function tx(
     quantity: null,
     unitPrice: null,
     currency: 'EUR',
-    fee: null,
     ...p,
   };
 }
@@ -156,18 +159,10 @@ describe('valorisation des lignes', () => {
     ['AAPL', { id: 'AAPL', currency: 'USD' }],
   ]);
 
-  it('PRU hors frais, moyenne pondérée ; une vente ne modifie pas le PRU ; frais cumulés à part', () => {
+  it('PRU frais inclus (coût = montant payé), moyenne pondérée ; une vente ne modifie pas le PRU', () => {
     const txs = [
       tx({ date: '2026-01-01', type: 'apport', amount: '5000' }),
-      tx({
-        date: '2026-01-02',
-        type: 'achat',
-        assetId: 'ETF',
-        quantity: '10',
-        unitPrice: '100',
-        amount: '-1001',
-        fee: '1',
-      }),
+      tx({ date: '2026-01-02', type: 'achat', assetId: 'ETF', quantity: '10', amount: '-1001' }),
       tx({
         date: '2026-01-03',
         type: 'achat',
@@ -175,17 +170,8 @@ describe('valorisation des lignes', () => {
         quantity: '10',
         unitPrice: '120',
         amount: '-1201',
-        fee: '1',
       }),
-      tx({
-        date: '2026-01-04',
-        type: 'vente',
-        assetId: 'ETF',
-        quantity: '-5',
-        unitPrice: '130',
-        amount: '649',
-        fee: '1',
-      }),
+      tx({ date: '2026-01-04', type: 'vente', assetId: 'ETF', quantity: '-5', amount: '649' }),
     ];
     const m = market({ ETF: { '2026-01-02': '100', '2026-01-03': '120', '2026-01-04': '130' } });
     const series = computeAccountSeries({
@@ -199,26 +185,17 @@ describe('valorisation des lignes', () => {
     const etf = series.find((s) => s.assetId === 'ETF')!;
     const last = point(etf, '2026-01-04');
     expect(last.quantity.toFixed()).toBe('15');
-    // PRU = (1000 + 1200) / 20 = 110 ; base = 15 × 110
-    expect(last.costEur.toFixed()).toBe('1650');
+    // PRU = (1001 + 1201) / 20 = 110,1 ; base = 15 × 110,1
+    expect(last.costEur.toFixed()).toBe('1651.5');
     expect(last.valueEur.toFixed()).toBe('1950');
-    expect(last.feesEur.toFixed()).toBe('3');
     const cash = series.find((s) => s.assetId === null)!;
     expect(point(cash, '2026-01-04').valueCcy.toFixed()).toBe(String(5000 - 1001 - 1201 + 649));
   });
 
-  it('frais non déduits de la variation au niveau compte', () => {
+  it('les frais payés à l’achat font partie du coût : variation = valeur − coût', () => {
     const txs = [
       tx({ date: '2026-01-01', type: 'apport', amount: '1000' }),
-      tx({
-        date: '2026-01-02',
-        type: 'achat',
-        assetId: 'ETF',
-        quantity: '9',
-        unitPrice: '100',
-        amount: '-905',
-        fee: '5',
-      }),
+      tx({ date: '2026-01-02', type: 'achat', assetId: 'ETF', quantity: '9', amount: '-905' }),
     ];
     const m = market({ ETF: { '2026-01-02': '100' } });
     const series = computeAccountSeries({
@@ -229,16 +206,46 @@ describe('valorisation des lignes', () => {
       market: m,
       to: '2026-01-02',
     });
-    const days = ['2026-01-02'].map((d) => {
-      const pts = series.map((s) => point(s, d));
-      return {
-        value: pts.reduce((a, p) => a.plus(p.valueEur), dec('0')),
-        flow: pts.reduce((a, p) => a.plus(p.flowEur), dec('0')),
-      };
-    });
-    const perf = periodPerformance(dec('1000'), days);
-    expect(perf.variation.toFixed()).toBe('0');
-    expect(perf.twr!.toFixed()).toBe('0');
+    const pts = series.map((s) => point(s, '2026-01-02'));
+    const day = {
+      value: pts.reduce((a, p) => a.plus(p.valueEur), dec('0')),
+      flow: pts.reduce((a, p) => a.plus(p.flowEur), dec('0')),
+    };
+    const perf = periodPerformance(dec('1000'), [day]);
+    expect(perf.variation.toFixed()).toBe('-5');
+  });
+
+  it('quantité reçue sans paiement (prix 0) : pas un apport, le PRU baisse', () => {
+    const txs = [
+      tx({
+        date: '2026-01-01',
+        type: 'apport',
+        assetId: 'ETF',
+        quantity: '10',
+        unitPrice: '100',
+        amount: '0',
+      }),
+      tx({
+        date: '2026-01-02',
+        type: 'apport',
+        assetId: 'ETF',
+        quantity: '10',
+        unitPrice: '0',
+        amount: '0',
+      }),
+    ];
+    const m = market({ ETF: { '2026-01-01': '100' } });
+    const etf = computeAccountSeries({
+      account: { id: 'A', role: 'investissement', currency: 'EUR' },
+      transactions: txs,
+      assets,
+      anchors: [],
+      market: m,
+      to: '2026-01-02',
+    }).find((s) => s.assetId === 'ETF')!;
+    const d2 = point(etf, '2026-01-02');
+    expect(d2.flowEur.toFixed()).toBe('0');
+    expect(d2.costEur.div(d2.quantity).toFixed()).toBe('50');
   });
 
   it('ligne en USD : quantité × prix × taux de change ; PRU au taux du jour d’achat', () => {
@@ -383,6 +390,53 @@ describe('valorisation des lignes', () => {
   });
 });
 
+describe('quote-part de détention', () => {
+  const periods = [{ from: '2026-01-03', share: '0.5' }];
+  const series: PositionSeries = {
+    accountId: 'A',
+    assetId: null,
+    kind: 'balance',
+    currency: 'EUR',
+    points: ['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04'].map((date, i) => ({
+      date,
+      quantity: dec('0'),
+      valueCcy: dec(['100', '110', '110', '121'][i]!),
+      valueEur: dec(['100', '110', '110', '121'][i]!),
+      flowEur: dec(i === 0 ? '100' : '0'),
+      costEur: dec('100'),
+    })),
+  };
+
+  it('100 % avant la première période, puis la part datée', () => {
+    expect(shareAt(periods, '2026-01-02').toFixed()).toBe('1');
+    expect(shareAt(periods, '2026-01-03').toFixed()).toBe('0.5');
+  });
+
+  it('ma part = total × quote-part ; le changement de part est un flux, le TWR est inchangé', () => {
+    const owned = applyOwnership(series, periods);
+    const d3 = owned.points[2]!;
+    expect(d3.valueEur.toFixed()).toBe('55');
+    expect(d3.totalEur.toFixed()).toBe('110');
+    expect(d3.flowEur.toFixed()).toBe('-55'); // cession de la moitié
+    expect(d3.costEur.toFixed()).toBe('50');
+    const perf = (pts: { valueEur: Dec; flowEur: Dec }[]) =>
+      periodPerformance(
+        pts[0]!.valueEur,
+        pts.slice(1).map((p) => ({ value: p.valueEur, flow: p.flowEur })),
+      );
+    expect(perf(owned.points).twr!.toFixed()).toBe(perf(series.points).twr!.toFixed());
+    expect(perf(owned.points).variation.toFixed()).toBe('15.5'); // 10 à 100 % + 5,5 à 50 %
+  });
+
+  it('cession de quote-part sur un mois', () => {
+    const out = ownershipTransfers(periods, '2026-01-01', '2026-01-31', () => dec('110'));
+    expect(out.toFixed()).toBe('55');
+    expect(
+      ownershipTransfers(periods, '2026-02-01', '2026-02-28', () => dec('110')).toFixed(),
+    ).toBe('0');
+  });
+});
+
 describe('flux, épargne, Sankey', () => {
   const labels = {
     category: (k: string) => ({ name: k, color: '#000000' }),
@@ -439,6 +493,49 @@ describe('flux, épargne, Sankey', () => {
     expect(cf.savingsRate!.toFixed()).toBe('-0.3');
     expect(cf.nodes.find((n) => n.id === 'drawn')!.value.toFixed()).toBe('600');
     expect(cf.nodes.find((n) => n.id === 'stay')).toBeUndefined();
+  });
+
+  it('compte partagé : « Pour autrui » = part d’autrui de mes versements, net des apports d’autrui', () => {
+    const cf = computeCashflow(
+      [
+        t('revenu', '3000', 'salaire'),
+        // vers un placement détenu à 70 % : 70 investis, 30 pour autrui
+        {
+          ...t('virement_interne', '-100', null, 'investissement'),
+          counterpartAmountEur: '70',
+        },
+        // vers un compte courant commun à 50 % (deux jambes courantes)
+        { ...t('virement_interne', '-200', null, 'courant'), counterpartAmountEur: '100' },
+        {
+          ...t('virement_interne', '100', null, 'courant'),
+          counterpartAmountEur: '-200',
+          shared: true,
+        },
+        // apport de l'autre détenteur, ma part
+        { ...t('apport', '100'), shared: true },
+        // dépense commune, ma part
+        { ...t('depense', '-40', 'alimentation'), shared: true },
+      ],
+      labels,
+    );
+    expect(cf.invested.toFixed()).toBe('70');
+    expect(cf.forOthers.toFixed()).toBe('30');
+    expect(cf.expenses.toFixed()).toBe('40');
+    expect(cf.saved.toFixed()).toBe('2930');
+    expect(cf.nodes.find((n) => n.id === 'others')!.side).toBe('target');
+    const into = cf.links
+      .filter((l) => l.target === 'center')
+      .reduce((a, l) => a.plus(l.value), dec('0'));
+    const out = cf.links
+      .filter((l) => l.source === 'center')
+      .reduce((a, l) => a.plus(l.value), dec('0'));
+    expect(into.toFixed()).toBe(out.toFixed());
+  });
+
+  it('cession de quote-part : « Pour autrui » du mois', () => {
+    const cf = computeCashflow([t('revenu', '1000', 'salaire')], labels, dec('250'));
+    expect(cf.forOthers.toFixed()).toBe('250');
+    expect(cf.saved.toFixed()).toBe('750');
   });
 
   it('remboursement marchand positif réduit les dépenses', () => {

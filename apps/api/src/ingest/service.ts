@@ -20,6 +20,7 @@ import {
   type IngestSubscriptionT,
   type IngestTransactionT,
   type IngestValuationT,
+  sortOwnership,
 } from '@popoche/core';
 import { bump, newId, type Deps } from '../deps';
 import { ApiFailure, zodToFailure } from '../errors';
@@ -209,11 +210,14 @@ function writeAccount(w: BatchWriter, it: IngestAccountT): Outcome {
     institution_id: institutionId,
     name: it.name,
     envelope: it.envelope ?? null,
-    // rôle et visibilité appartiennent à l'utilisateur après création (D18b)
+    // rôle, visibilité et quote-part appartiennent à l'utilisateur après création (D18b, D75)
     role: existing ? String(existing.role) : it.role,
     currency: it.currency,
     asset_class_key: classKey,
     hidden: existing ? Number(existing.hidden) : it.hidden ? 1 : 0,
+    ownership: existing
+      ? String(existing.ownership)
+      : JSON.stringify(sortOwnership(it.ownership ?? [])),
   });
   let result = outcome;
   if (it.liability) {
@@ -287,7 +291,6 @@ function writeTransaction(w: BatchWriter, it: IngestTransactionT): Outcome {
     unit_price: it.unit_price ?? null,
     amount: it.amount,
     currency: it.currency ?? String(account.currency),
-    fee: it.fee ?? null,
     label: it.label ?? null,
     merchant: it.merchant ?? null,
     category_key: overridden ? (existing!.category_key as string | null) : category,

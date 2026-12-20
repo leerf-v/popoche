@@ -4,6 +4,7 @@ export * from './period';
 export * from './enums';
 export * from './taxonomy';
 export * from './positions';
+export * from './ownership';
 export * from './performance';
 export * from './cashflow';
 export * from './subscriptions';

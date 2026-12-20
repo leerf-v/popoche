@@ -1,14 +1,17 @@
 import { ZERO, dec, ratio, sum, type Dec } from './decimal';
 import type { AccountRole, TransactionType } from './enums';
 
-/** Transaction d'un compte courant, montant déjà converti en EUR. */
+/** Transaction d'un compte courant, montant converti en EUR et ramené à ma quote-part. */
 export interface CashflowTx {
   type: TransactionType;
   amountEur: string;
   category: string | null;
-  /** Pour un virement interne : compte et rôle de la jambe opposée. */
+  /** Le compte n'est pas détenu à 100 % à cette date. */
+  shared?: boolean;
+  /** Pour un virement interne : compte, rôle et montant (EUR, ma quote-part) de la jambe opposée. */
   counterpartAccountId: string | null;
   counterpartRole: AccountRole | null;
+  counterpartAmountEur?: string | null;
 }
 
 export interface CashflowLabels {
@@ -41,6 +44,8 @@ export interface MonthlyCashflow {
   expensesByCategory: { key: string; value: Dec }[];
   investedByAccount: { accountId: string; value: Dec }[];
   debtRepayment: Dec;
+  /** Net versé pour autrui (positif) ou reçu d'autrui (négatif) via les comptes partagés (D76). */
+  forOthers: Dec;
   nodes: SankeyNode[];
   links: SankeyLink[];
 }
@@ -58,36 +63,47 @@ function sorted(map: Map<string, Dec>): { key: string; value: Dec }[] {
 }
 
 /**
- * Flux d'un mois sur les comptes courants. Les virements internes sont exclus des
- * revenus et dépenses ; « investi » = virements nets vers les comptes d'épargne et d'investissement.
+ * Flux d'un mois sur les comptes courants, à ma quote-part. Les virements internes sont exclus des
+ * revenus et dépenses ; « investi » = ma part des virements nets vers les comptes d'épargne et
+ * d'investissement. « Pour autrui » = ce qui quitte mon patrimoine via un compte partagé : part
+ * d'autrui de mes virements, moins ma part des apports d'autrui, plus `ownershipOut` (cessions de quote-part).
  */
-export function computeCashflow(txs: CashflowTx[], labels: CashflowLabels): MonthlyCashflow {
+export function computeCashflow(
+  txs: CashflowTx[],
+  labels: CashflowLabels,
+  ownershipOut: Dec = ZERO,
+): MonthlyCashflow {
   const income = new Map<string, Dec>();
   const expenses = new Map<string, Dec>();
   const invested = new Map<string, Dec>();
   let debt = ZERO;
+  let others = ownershipOut;
 
   for (const t of txs) {
     const a = dec(t.amountEur);
     if (t.type === 'revenu') addTo(income, t.category ?? 'autres_revenus', a);
     else if (t.type === 'depense') addTo(expenses, t.category ?? 'a_classer', a.neg());
-    else if (
-      t.type === 'virement_interne' &&
-      t.counterpartRole &&
-      SAVINGS_ROLES.includes(t.counterpartRole) &&
-      t.counterpartAccountId
-    ) {
-      addTo(invested, t.counterpartAccountId, a.neg());
+    else if (t.type === 'virement_interne' && t.counterpartRole && t.counterpartAccountId) {
+      const cp = t.counterpartAmountEur == null ? a.neg() : dec(t.counterpartAmountEur);
+      if (SAVINGS_ROLES.includes(t.counterpartRole)) {
+        addTo(invested, t.counterpartAccountId, cp);
+        others = others.minus(a.plus(cp)); // ce qui sort ici sans arriver chez moi
+      } else if (t.counterpartRole === 'courant' && t.counterpartAmountEur != null) {
+        others = others.minus(a); // chaque jambe courante compte une fois
+      }
+    } else if ((t.type === 'apport' || t.type === 'retrait') && t.shared) {
+      others = others.minus(a); // apport d'un autre détenteur : ma part m'arrive d'autrui
     } else if (t.type === 'remboursement_dette') debt = debt.plus(a.neg());
   }
 
+  others = others.toDecimalPlaces(2); // bruit des conversions : rien en dessous du centime
   const incomeList = sorted(income).filter((x) => !x.value.isZero());
   const expenseList = sorted(expenses).filter((x) => !x.value.isZero());
   const investList = sorted(invested).filter((x) => !x.value.isZero());
   const totalIncome = sum(incomeList.map((x) => x.value));
   const totalExpenses = sum(expenseList.map((x) => x.value));
   const totalInvested = sum(investList.map((x) => x.value));
-  const saved = totalIncome.minus(totalExpenses);
+  const saved = totalIncome.minus(totalExpenses).minus(others);
 
   // Sankey : sources → « Revenus du mois » → destinations.
   const nodes: SankeyNode[] = [];
@@ -105,6 +121,18 @@ export function computeCashflow(txs: CashflowTx[], labels: CashflowLabels): Mont
     });
     links.push({ source: `in:${x.key}`, target: center, value: x.value });
     inflow = inflow.plus(x.value);
+  }
+  if (others.lt(0)) {
+    const v = others.neg();
+    nodes.push({
+      id: 'others',
+      label: 'Reçu d’autrui',
+      color: '#A39A8E',
+      side: 'source',
+      value: v,
+    });
+    links.push({ source: 'others', target: center, value: v });
+    inflow = inflow.plus(v);
   }
   let outflow = ZERO;
   const targets: SankeyNode[] = [];
@@ -132,6 +160,16 @@ export function computeCashflow(txs: CashflowTx[], labels: CashflowLabels): Mont
       });
       outflow = outflow.plus(x.value);
     } else drawn = drawn.plus(x.value.neg());
+  }
+  if (others.gt(0)) {
+    targets.push({
+      id: 'others',
+      label: 'Pour autrui',
+      color: '#A39A8E',
+      side: 'target',
+      value: others,
+    });
+    outflow = outflow.plus(others);
   }
   if (debt.gt(0)) {
     targets.push({
@@ -190,6 +228,7 @@ export function computeCashflow(txs: CashflowTx[], labels: CashflowLabels): Mont
     expensesByCategory: expenseList,
     investedByAccount: investList.map((x) => ({ accountId: x.key, value: x.value })),
     debtRepayment: debt,
+    forOthers: others,
     nodes: centerValue.gt(0) ? nodes : [],
     links: centerValue.gt(0) ? links : [],
   };

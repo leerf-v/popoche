@@ -28,6 +28,10 @@ import {
   TransactionList,
   TRANSACTION_TYPES,
   ZERO,
+  parseOwnership,
+  pct,
+  shareAt,
+  sortOwnership,
   todayParis,
   type Range,
 } from '@popoche/core';
@@ -234,7 +238,7 @@ export function createApp(deps: Deps): OpenAPIHono<AppEnv> {
       tags: ['Lecture'],
       summary: 'Arbre global → classes → lignes avec toutes les colonnes',
       description:
-        '+/− value = valeur − quantité × PRU (indépendante de la période). Variation = performance du marché sur la période (TWR), hors apports/retraits. Frais cumulés, non déduits.',
+        '+/− value = valeur − quantité × PRU (indépendante de la période). Variation = performance du marché sur la période (TWR), hors apports/retraits. Chiffres à ma quote-part ; total_value = valeur réelle du compte.',
       request: { query: RangeQuery.extend({ group: z.enum(['class']).default('class') }) },
       responses: { 200: json(Positions, 'Positions'), ...errors },
     }),
@@ -520,9 +524,10 @@ export function createApp(deps: Deps): OpenAPIHono<AppEnv> {
       .orderBy(asc(accounts.name))
       .all()
       .map((a) => {
-        const value = p.metas
-          .filter((m) => m.accountId === a.id)
-          .reduce((acc, m) => acc.plus(p.values.get(m.key)![p.days - 1]!), ZERO);
+        const keys = p.metas.filter((m) => m.accountId === a.id).map((m) => m.key);
+        const value = keys.reduce((acc, k) => acc.plus(p.values.get(k)![p.days - 1]!), ZERO);
+        const total = keys.reduce((acc, k) => acc.plus(p.last.get(k)?.total ?? ZERO), ZERO);
+        const ownership = parseOwnership(a.ownership);
         return {
           id: a.id,
           name: a.name,
@@ -532,6 +537,9 @@ export function createApp(deps: Deps): OpenAPIHono<AppEnv> {
           currency: a.currency,
           asset_class: a.assetClassKey,
           hidden: a.hidden,
+          ownership,
+          share_pct: pct(shareAt(ownership, p.today)) ?? '100.00',
+          total_value: eur(total),
           value: eur(value),
           source: a.source,
           external_id: a.externalId,
@@ -553,8 +561,9 @@ export function createApp(deps: Deps): OpenAPIHono<AppEnv> {
       method: 'patch',
       path: '/v1/accounts/{id}',
       tags: ['Réglages'],
-      summary: 'Modifier le rôle ou la visibilité d’un compte',
-      description: 'Un compte masqué est exclu du patrimoine, des positions et des flux.',
+      summary: 'Modifier le rôle, la visibilité ou la quote-part d’un compte',
+      description:
+        'Un compte masqué est exclu du patrimoine, des positions et des flux. La quote-part datée ramène tous les chiffres du compte à ma part.',
       request: {
         params: z.object({ id: z.string() }),
         body: { content: { 'application/json': { schema: AccountPatch } }, required: true },
@@ -569,12 +578,13 @@ export function createApp(deps: Deps): OpenAPIHono<AppEnv> {
         .set({
           ...(p.role ? { role: p.role } : {}),
           ...(p.hidden !== undefined ? { hidden: p.hidden } : {}),
+          ...(p.ownership ? { ownership: JSON.stringify(sortOwnership(p.ownership)) } : {}),
         })
         .where(eq(accounts.id, id))
         .run();
       if (r.changes === 0) throw new ApiFailure(404, 'not_found', `Compte ${id} introuvable.`);
-      // le rôle change la nature de la ligne (dette ↔ actif) : recalcul
-      if (p.role) recomputeSnapshots(deps.handle.db, deps.clock.today(), [id]);
+      // le rôle (dette ↔ actif) et la quote-part changent les séries : recalcul
+      if (p.role || p.ownership) recomputeSnapshots(deps.handle.db, deps.clock.today(), [id]);
       bump(deps);
       return c.json(
         accountList().find((a) => a.id === id)!,

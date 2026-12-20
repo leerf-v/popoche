@@ -14,8 +14,8 @@ Base `/v1`. Spécification OpenAPI 3.1 générée depuis les schémas Zod : `GET
 | `GET /v1/summary?range=1A` | `net`, `gross`, `debts`, `start_net`, `net_flows`, `variation`, `variation_pct` (TWR), `start_date` |
 | `GET /v1/history?range=1A&metric=net\|brut` | `points[{ t, value }]`, `granularity` (`heure` pour 1J, `jour`, `semaine` au-delà d'un an), `start_value` |
 | `GET /v1/allocation?level=class` · `?level=asset&class=crypto` | `items` (toutes les parts, % du parent), `donut` (parts < 2 % regroupées au-delà de 10 lignes), `total` |
-| `GET /v1/positions?range=1A` | `total`, `classes[]` → `lines[]`, chacun avec `value`, `gain`, `gain_pct`, `variation`, `variation_pct`, `allocation_pct`, `fees` |
-| `GET /v1/cashflow?month=2026-11` | `income`, `expenses`, `saved`, `savings_rate_pct`, `invested`, `investment_rate_pct`, `income_by_category`, `expenses_by_category`, `sankey{ nodes, links }` |
+| `GET /v1/positions?range=1A` | `total`, `classes[]` → `lines[]`, chacun avec `value`, `gain`, `gain_pct`, `variation`, `variation_pct`, `allocation_pct` ; lignes : `unit_cost` (PRU), `quantity`, `total_value`, `share_pct` |
+| `GET /v1/cashflow?month=2026-11` | `income`, `expenses`, `saved`, `savings_rate_pct`, `invested`, `investment_rate_pct`, `for_others`, `income_by_category`, `expenses_by_category`, `sankey{ nodes, links }` |
 | `GET /v1/cashflow/trend?months=12&end=2026-11` | `months[{ month, income, expenses, saved, savings_rate_pct }]` |
 | `GET /v1/transactions?q=&category=&account=&type=&from=&to=&cursor=&limit=` | `items[]`, `next_cursor` (pagination par curseur, date décroissante) |
 | `GET /v1/subscriptions` | `totals{ monthly, annual, active_count }`, `items[]` (triés par coût annualisé), `upcoming[]` (30 jours) |
@@ -35,7 +35,7 @@ Périodes : `1J` `7J` `1M` `3M` `6M` `YTD` `1A` `TOUT`. La valeur de départ est
 | `PATCH /v1/transactions/{id}` `{ category }` | Recatégorisation (protégée des ré-ingestions) |
 | `PATCH /v1/subscriptions/{id}` `{ status }` | `detecte` · `actif` · `a_arreter` · `arrete` · `ignore` |
 | `PATCH /v1/asset-classes/{key}` · `/v1/categories/{key}` `{ name, color, order }` | Taxonomies |
-| `PATCH /v1/accounts/{id}` `{ role, hidden }` | Rôle et visibilité (un compte masqué sort de tous les agrégats) |
+| `PATCH /v1/accounts/{id}` `{ role, hidden, ownership }` | Rôle, visibilité (un compte masqué sort de tous les agrégats) et quote-part datée (`[]` = 100 %) |
 | `GET/POST /v1/tokens` · `DELETE /v1/tokens/{id}` | Jetons (session uniquement) |
 | `POST /v1/auth/login` `{ password }` · `POST /v1/auth/logout` · `GET /v1/auth/session` | Session de l'interface |
 

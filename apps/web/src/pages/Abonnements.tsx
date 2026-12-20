@@ -220,6 +220,9 @@ function SubRow({ s, onToggleStop }: { s: SubscriptionItemT; onToggleStop: () =>
         </p>
         <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-3">
           <span>{s.category?.name ?? 'Sans catégorie'}</span>
+          {s.share_pct && (
+            <span>· quote-part {formatPct(s.share_pct, { signed: false, decimals: 0 })}</span>
+          )}
           {change && change.change_pct && !change.change_pct.startsWith('-') && (
             <Badge tone="loss" className="h-[18px]">
               {formatPct(change.change_pct, { decimals: 0 })} depuis{' '}

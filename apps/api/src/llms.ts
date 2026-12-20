@@ -12,11 +12,11 @@ Erreurs : \`{ "error": { "code", "message", "path", "hint" } }\` — le \`hint\`
 
 - Patrimoine brut = somme des valeurs des actifs. Dettes = capitaux restant dus. Net = brut − dettes.
 - Valeur d'une ligne cotée = quantité × dernier prix × taux de change. Compte sans instrument = dernier solde/valorisation + mouvements postérieurs.
-- +/− value (« le joueur ») = valeur − quantité × PRU ; PRU = moyenne pondérée des achats hors frais. Indépendante de la période.
+- Quote-part : chaque compte a une part de détention datée (100 % par défaut). Tous les chiffres sont ma part ; total_value et share_pct donnent la valeur réelle et la part. Un changement de part est un flux, pas une performance.
+- +/− value (« le joueur ») = valeur − quantité × PRU ; PRU = coût moyen payé par unité, frais inclus (pas de notion de frais). Indépendante de la période.
 - Variation (« le jeu ») = valeur fin − valeur début − flux nets ; en % = TWR chaîné jour par jour, r = V / (V_veille + F) − 1. Même formule ligne, classe, global.
-- Frais : cumulés et affichés à part, jamais déduits.
 - Répartition = valeur / total des actifs du niveau parent ; dettes exclues.
-- Revenus/dépenses = transactions de type revenu/depense sur les comptes courants ; virements internes exclus. Épargné = revenus − dépenses. Taux d'épargne = épargné / revenus. Investi = virements nets des comptes courants vers épargne et investissement.
+- Revenus/dépenses = transactions de type revenu/depense sur les comptes courants ; virements internes exclus. Épargné = revenus − dépenses − pour autrui. Taux d'épargne = épargné / revenus. Investi = ma part des virements nets des comptes courants vers épargne et investissement. Pour autrui (for_others) = part d'autrui de mes versements vers un compte partagé − ma part des apports d'autrui + cessions de quote-part.
 - Abonnements : coût annualisé = montant × occurrences/an ; détection : même marchand, montant ±15 %, intervalle régulier, ≥ 3 occurrences (2 en annuel).
 - Périodes : 1J 7J 1M 3M 6M YTD 1A TOUT.
 
@@ -25,7 +25,7 @@ Erreurs : \`{ "error": { "code", "message", "path", "hint" } }\` — le \`hint\`
 - GET /v1/summary?range=1A — net, brut, dettes, variation (€, %)
 - GET /v1/history?range=1A&metric=net|brut — série (horaire 1J, quotidienne, hebdomadaire > 1 an)
 - GET /v1/allocation?level=class | ?level=asset&class=crypto — répartition
-- GET /v1/positions?range=1A — arbre global → classes → lignes (valeur, +/− value, variation, répartition, frais)
+- GET /v1/positions?range=1A — arbre global → classes → lignes (valeur, PRU, +/− value, variation, répartition, quote-part)
 - GET /v1/cashflow?month=2026-12 — revenus, dépenses, épargné, investi, taux, Sankey
 - GET /v1/cashflow/trend?months=12 — tendance mensuelle
 - GET /v1/transactions?q=&category=&account=&from=&to=&cursor= — transactions paginées

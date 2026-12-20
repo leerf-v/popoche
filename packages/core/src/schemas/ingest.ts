@@ -63,6 +63,19 @@ export const IngestLiability = z.object({
     .describe('Échéancier optionnel : capital restant dû après chaque échéance.'),
 });
 
+export const ShareString = DecimalString.refine((s) => !s.startsWith('-') && Number(s) <= 1, {
+  message: 'Quote-part attendue entre "0" et "1", ex. "0.5" pour 50 %.',
+});
+
+export const Ownership = z
+  .array(z.object({ from: IsoDateString, share: ShareString }))
+  .refine((l) => new Set(l.map((p) => p.from)).size === l.length, {
+    message: 'Une seule quote-part par date de début.',
+  })
+  .describe(
+    'Quote-part de détention datée : [{ from, share }]. Avant la première date (ou sans période) : 100 %. Tous les chiffres affichés sont ramenés à cette part.',
+  );
+
 export const IngestAccount = z.object({
   external_id: ExternalId,
   institution_external_id: z.string().optional().describe('Absent pour un wallet self-custody.'),
@@ -77,6 +90,9 @@ export const IngestAccount = z.object({
     'Classe de la ligne « trésorerie / valeur déclarée » du compte. Défaut selon le rôle (courant → liquidites, epargne → epargne).',
   ),
   hidden: z.boolean().optional(),
+  ownership: Ownership.optional().describe(
+    'Quote-part de détention datée (défaut 100 %). Comme le rôle et la visibilité, réglée ensuite dans l’interface : une ré-ingestion ne la modifie plus.',
+  ),
   liability: IngestLiability.optional().describe('Uniquement pour role = dette.'),
 });
 
@@ -101,15 +117,12 @@ export const IngestTransaction = z.object({
     'Variation signée de la détention : positive = entrée (achat), négative = sortie (vente).',
   ),
   unit_price: PositiveDecimalString.optional().describe(
-    'Prix unitaire hors frais, dans la devise de la transaction.',
+    'Prix unitaire, dans la devise de la transaction. Sert aux apports et retraits de titres ("0" pour une quantité reçue sans paiement). Pour un achat ou une vente, le coût est le montant.',
   ),
   amount: DecimalString.describe(
-    'Impact signé sur la trésorerie du compte, frais inclus : négatif = sortie (dépense, achat), positif = entrée (revenu, vente).',
+    'Impact signé sur la trésorerie du compte : négatif = sortie (dépense, achat), positif = entrée (revenu, vente). Pour un achat, c’est le coût réel (PRU frais inclus).',
   ),
   currency: CurrencyCode.optional().describe('Devise du montant ; défaut = devise du compte.'),
-  fee: PositiveDecimalString.optional().describe(
-    'Part de frais incluse dans le montant (positive).',
-  ),
   label: z.string().optional(),
   merchant: z.string().optional(),
   category: TaxonomyKey.optional().describe(
@@ -248,7 +261,7 @@ export function checkTransactionSigns(
         return {
           path: 'amount',
           message: 'Montant d’achat négatif attendu.',
-          hint: 'Un achat sort de la trésorerie : amount = −(quantité × prix + frais).',
+          hint: 'Un achat sort de la trésorerie : amount = −coût payé.',
         };
       return null;
     case 'vente':
@@ -268,7 +281,7 @@ export function checkTransactionSigns(
         return {
           path: 'amount',
           message: 'Montant de vente positif attendu.',
-          hint: 'Une vente fait entrer de la trésorerie : amount = quantité × prix − frais.',
+          hint: 'Une vente fait entrer de la trésorerie : amount = montant reçu.',
         };
       return null;
     case 'revenu':

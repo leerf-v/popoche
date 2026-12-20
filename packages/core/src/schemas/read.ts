@@ -9,6 +9,7 @@ import {
   VALUATION_MODES,
 } from '../enums';
 import { RANGES } from '../period';
+import { Ownership } from './ingest';
 
 /** Montant exposé : chaîne décimale au centime + devise. */
 export const Money = z.object({
@@ -80,7 +81,7 @@ export const Allocation = z.object({
 export type AllocationT = z.infer<typeof Allocation>;
 
 const Metrics = {
-  value: Money,
+  value: Money.describe('Ma part : valeur × quote-part. Seule cette valeur entre dans les totaux.'),
   gain: Money.describe(
     '+/− value latente (€) : valeur − base de coût. Indépendante de la période.',
   ),
@@ -88,7 +89,6 @@ const Metrics = {
   variation: Money.describe('Variation sur la période (€) : fin − début − flux nets.'),
   variation_pct: Pct.describe('TWR sur la période.'),
   allocation_pct: Pct.describe('Part de la valeur du niveau parent.'),
-  fees: Money.describe('Frais cumulés connus (non déduits).'),
 };
 
 export const PositionLine = z.object({
@@ -98,7 +98,12 @@ export const PositionLine = z.object({
   envelope: z.string().nullable(),
   account_id: z.string(),
   asset_id: z.string().nullable(),
-  quantity: z.string().nullable(),
+  quantity: z.string().nullable().describe('Ma quantité (quantité du compte × quote-part).'),
+  unit_cost: Money.nullable().describe(
+    'PRU (prix de revient unitaire, frais inclus, en EUR) : moyenne pondérée des entrées. null pour une ligne sans instrument.',
+  ),
+  total_value: Money.describe('Valeur totale de la ligne sur le compte, avant quote-part.'),
+  share_pct: z.string().describe('Ma quote-part du jour, en pourcent ("100.00" par défaut).'),
   ...Metrics,
 });
 export type PositionLineT = z.infer<typeof PositionLine>;
@@ -142,14 +147,21 @@ export const SankeyLinkSchema = z.object({
 
 export const Cashflow = z.object({
   month: z.string().describe('AAAA-MM'),
-  income: Money.describe('Revenus : transactions de type revenu sur les comptes courants.'),
-  expenses: Money.describe('Dépenses : transactions de type dépense sur les comptes courants.'),
-  saved: Money.describe('Épargné = revenus − dépenses.'),
-  savings_rate_pct: Pct.describe('(revenus − dépenses) / revenus.'),
+  income: Money.describe(
+    'Revenus : transactions de type revenu sur les comptes courants, à ma quote-part.',
+  ),
+  expenses: Money.describe(
+    'Dépenses : transactions de type dépense sur les comptes courants, à ma quote-part.',
+  ),
+  saved: Money.describe('Épargné = revenus − dépenses − pour autrui.'),
+  savings_rate_pct: Pct.describe('Épargné / revenus.'),
   invested: Money.describe(
     'Virements nets des comptes courants vers les comptes d’épargne et d’investissement.',
   ),
   investment_rate_pct: Pct.describe('investi / revenus.'),
+  for_others: Money.describe(
+    'Net versé pour autrui via les comptes partagés (négatif = reçu d’autrui) : part d’autrui de mes versements − ma part des apports d’autrui + cessions de quote-part.',
+  ),
   income_by_category: z.array(CategoryAmount),
   expenses_by_category: z.array(CategoryAmount),
   sankey: z.object({ nodes: z.array(SankeyNodeSchema), links: z.array(SankeyLinkSchema) }),
@@ -182,7 +194,12 @@ export const TransactionItem = z.object({
   amount_eur: Money,
   asset: z.object({ id: z.string(), name: z.string() }).nullable(),
   quantity: z.string().nullable(),
-  fee: z.string().nullable(),
+  share_pct: z
+    .string()
+    .nullable()
+    .describe(
+      'Ma quote-part du compte à cette date, si elle n’est pas de 100 % (montants affichés = totaux).',
+    ),
   subscription_id: z.string().nullable().describe('Abonnement auquel ce prélèvement est rattaché.'),
   source: z.string(),
   external_id: z.string(),
@@ -200,9 +217,15 @@ export const SubscriptionItem = z.object({
   merchant: z.string(),
   name: z.string(),
   category: z.object({ key: z.string(), name: z.string(), color: z.string() }).nullable(),
-  amount: Money,
+  amount: Money.describe('Ma part du dernier montant prélevé.'),
+  share_pct: z
+    .string()
+    .nullable()
+    .describe(
+      'Quote-part du compte prélevé, si elle n’est pas de 100 %. L’historique des prix reste en montants totaux.',
+    ),
   frequency: z.enum(FREQUENCIES),
-  annual_cost: Money.describe('Montant × occurrences par an.'),
+  annual_cost: Money.describe('Ma part × occurrences par an.'),
   monthly_cost: Money.describe('Coût annualisé / 12.'),
   last_date: z.string().nullable(),
   next_date: z.string().nullable(),
@@ -261,7 +284,10 @@ export const AccountItem = z.object({
   currency: z.string(),
   asset_class: z.string(),
   hidden: z.boolean(),
-  value: Money,
+  ownership: Ownership,
+  share_pct: z.string().describe('Quote-part du jour, en pourcent.'),
+  total_value: Money.describe('Valeur réelle du compte, avant quote-part.'),
+  value: Money.describe('Ma part : valeur × quote-part.'),
   source: z.string(),
   external_id: z.string(),
 });
@@ -269,6 +295,7 @@ export type AccountItemT = z.infer<typeof AccountItem>;
 export const AccountPatch = z.object({
   role: z.enum(ACCOUNT_ROLES).optional(),
   hidden: z.boolean().optional(),
+  ownership: Ownership.optional().describe('Remplace toutes les périodes ([] = 100 %).'),
 });
 
 export const AssetItem = z.object({

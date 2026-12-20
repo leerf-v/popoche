@@ -65,6 +65,19 @@ Choix d’implémentation et leurs alternatives écartées. Format : contexte �
 - **D60 — Secrets locaux dans `.env`.** `POPOCHE_URL` et `POPOCHE_TOKEN` dans un `.env` à la racine (ignoré par git et Docker, modèle `.env.example`), chargé par `tsx --env-file-if-exists` pour `pnpm seed` et `pnpm mcp`. (Écarté : dépendance `dotenv`, inutile avec Node 22.)
 - **D59 — Garde-fou anti-fuite.** Hook pre-commit (fichiers ignorés forcés, liste locale de termes, gitleaks), action gitleaks et push protection GitHub.
 
+## Modèle de données simplifié
+
+- **D70 — Simplicité d'abord.** Popoche gère des quantités et leurs mouvements, puis les valorise. Aucun type de produit financier, aucune fiscalité, aucun cas particulier par plateforme : un nouveau produit ne demande aucune évolution du code.
+- **D71 — Mouvement de ligne.** Un mouvement = date · compte · actif · delta de quantité (+ entrée, − sortie) · prix unitaire. Quantité détenue = Σ deltas. Une quantité reçue sans paiement (intérêts en nature, titre offert) a un prix unitaire de 0. Un échange = deux mouvements (+ actif acheté, − actif cédé).
+- **D72 — PRU frais inclus, aucune notion de frais.** Prix unitaire = coût réel payé / quantité reçue, frais inclus. PRU = moyenne pondérée des entrées ; une sortie ne le modifie pas. Les frais n'existent pas dans Popoche : colonne « Frais » et champ `fee` supprimés (remplace D11 pour `fee`). (Écarté : PRU hors frais avec frais affichés à part.)
+- **D73 — Prix publics, sinon plateforme.** Les plateformes donnent les quantités, à leur rythme. Les prix viennent de sources publiques rafraîchies en continu (cours, taux de change), recherchées par ISIN ou symbole ; à défaut (fonds non cotés), de la valeur déclarée par la plateforme. La date du dernier prix est affichée s'il n'est pas récent.
+- **D74 — Quantité de la plateforme = contrôle.** La quantité affichée par la plateforme sert à vérifier la somme des mouvements ; un écart est signalé.
+- **D75 — Quote-part de détention datée, par compte.** Chaque compte porte des périodes `{from, share}` (défaut 100 %). Tout chiffre affiché = chiffre du compte × quote-part à la date. Un changement de quote-part est un flux, pas une performance. Une part différente pour une partie du compte → compte séparé à l'import. Un seul utilisateur : aucun autre propriétaire modélisé (remplace l'exclusion « partage, foyer » pour ce seul point). (Écarté : quote-part par transaction, qui impose une comptabilité en parts.)
+
+- **D76 — « Pour autrui ».** Ce qui quitte mon patrimoine via un compte partagé est une sortie, comme une dépense : part d'autrui de mes virements vers ce compte, moins ma part des apports d'un autre détenteur (`apport` sur un compte partagé), plus les cessions de quote-part ((s_avant − s_après) × valeur de la veille). Net positif → destination « Pour autrui » du Sankey ; négatif → source « Reçu d'autrui ». Épargné = revenus − dépenses − pour autrui. Investi = ma part de la jambe épargne/investissement. Aucune catégorie à saisir.
+- **D77 — Affichage de la quote-part.** Partout, la valeur est ma part ; une ligne ou un compte détenu en partie affiche en dessous « 50 % de [valeur totale] ». Transactions : montant total et « dont 50 % à vous ». Abonnements : ma part du montant, historique des prix en montants totaux (un changement de quote-part n'est pas une hausse). La colonne « Frais » devient « PRU » (avec la quantité détenue).
+- **D78 — Frais isolés = performance.** Un `frais` sur un placement (garde, réseau) réduit la performance, ce n'est plus un retrait (remplace D20 pour ce point). Sur un compte courant, un frais bancaire reste une `depense`.
+
 ## Idées écartées
 
 - E2E dans la CI.
@@ -73,3 +86,4 @@ Choix d’implémentation et leurs alternatives écartées. Format : contexte �
 - Points horaires de démonstration poussés par le seed (le fournisseur simulé les produit dans la journée).
 - Création de classes/catégories via l'API (seulement GET/PATCH en V1).
 - Regroupement des positions par établissement ou enveloppe.
+- Quote-part par ligne ou par transaction (un compte séparé suffit).

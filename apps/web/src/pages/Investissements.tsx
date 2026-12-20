@@ -18,16 +18,23 @@ import {
   cx,
 } from '../components/ui';
 import { api } from '../lib/api';
-import { share } from '../lib/format';
+import { formatQuantity, share, shareDecimals } from '../lib/format';
 
 type Metrics = PositionsT['total'];
-type SortKey = 'name' | 'value' | 'gain' | 'variation' | 'allocation' | 'fees';
+type SortKey = 'name' | 'value' | 'gain' | 'variation' | 'allocation' | 'unit_cost';
 type Sort = { key: SortKey; dir: 'asc' | 'desc' };
 
 const GAIN_TIP =
-  '« Le joueur » : ce que vous avez gagné ou perdu sur la ligne par rapport à votre prix de revient (PRU hors frais), quelle que soit la période.';
+  '« Le joueur » : ce que vous avez gagné ou perdu sur la ligne par rapport à votre prix de revient (PRU, frais inclus), quelle que soit la période.';
 const VAR_TIP =
   '« Le jeu » : comment la ligne a évolué sur la période choisie, indépendamment de vos apports, achats et ventes (rendement pondéré dans le temps).';
+
+const PRU_TIP =
+  'Prix de revient unitaire : ce que vous a coûté en moyenne chaque unité détenue, frais inclus. Sous le PRU, la quantité détenue (votre part).';
+
+/** Petits prix (crypto, fractions) : plus de décimales pour rester lisibles. */
+const unitDecimals = (v: string) => (new D(v).abs().lt(10) ? 4 : 2);
+const formatQty = (q: string | null) => (q === null ? '' : formatQuantity(q));
 
 const sub = (l: PositionLineT) => [l.institution, l.envelope].filter(Boolean).join(' · ');
 
@@ -43,8 +50,8 @@ function metricValue(m: Metrics & { name?: string }, key: SortKey): string | nul
       return m.variation.amount;
     case 'allocation':
       return m.allocation_pct;
-    case 'fees':
-      return m.fees.amount;
+    case 'unit_cost':
+      return 'unit_cost' in m ? ((m as PositionLineT).unit_cost?.amount ?? null) : null;
   }
 }
 
@@ -202,19 +209,33 @@ function HeaderCell({
   );
 }
 
+/** Ligne détenue en partie : « 50 % de 1 234 € » sous ma part. */
+function ShareNote({ line }: { line: PositionLineT }) {
+  if (line.share_pct === '100.00') return null;
+  return (
+    <span className="block text-xs whitespace-nowrap text-ink-3">
+      <Pct value={line.share_pct} signed={false} decimals={shareDecimals(line.share_pct)} /> de{' '}
+      <Money value={line.total_value.amount} />
+    </span>
+  );
+}
+
 function MetricCells({
   m,
   maxAlloc,
   strong = false,
+  line,
 }: {
   m: Metrics;
   maxAlloc: string;
   strong?: boolean;
+  line?: PositionLineT;
 }) {
   return (
     <>
       <td className={cx('px-3 py-2.5 text-right', strong && 'font-semibold')}>
         <Money value={m.value.amount} />
+        {line && <ShareNote line={line} />}
       </td>
       <td className="px-3 py-2.5 text-right">
         <Delta amount={m.gain.amount} pct={m.gain_pct} className="justify-end" />
@@ -235,11 +256,16 @@ function MetricCells({
           </span>
         </div>
       </td>
-      <td className="px-3 py-2.5 text-right text-ink-2">
-        {new D(m.fees.amount).isZero() ? (
-          <span className="text-ink-3">—</span>
+      <td className="px-3 py-2.5 pr-6 text-right text-ink-2">
+        {line?.unit_cost ? (
+          <>
+            <Money value={line.unit_cost.amount} decimals={unitDecimals(line.unit_cost.amount)} />
+            <span className="block text-xs whitespace-nowrap text-ink-3">
+              × {formatQty(line.quantity)}
+            </span>
+          </>
         ) : (
-          <Money value={m.fees.amount} />
+          <span className="text-ink-3">—</span>
         )}
       </td>
     </>
@@ -290,7 +316,14 @@ function TreeTable({ data, range }: { data: PositionsT; range: string }) {
               tip={VAR_TIP}
             />
             <HeaderCell label="Répartition" k="allocation" sort={sort} onSort={onSort} />
-            <HeaderCell label="Frais" k="fees" sort={sort} onSort={onSort} className="pr-6" />
+            <HeaderCell
+              label="PRU"
+              k="unit_cost"
+              sort={sort}
+              onSort={onSort}
+              tip={PRU_TIP}
+              className="pr-6"
+            />
           </tr>
         </thead>
         <tbody>
@@ -371,7 +404,7 @@ function ClassRows({
                 <span className="block max-w-[240px] truncate text-xs text-ink-3">{sub(l)}</span>
               )}
             </th>
-            <MetricCells m={l} maxAlloc={maxLine} />
+            <MetricCells m={l} maxAlloc={maxLine} line={l} />
           </tr>
         ))}
     </>
@@ -444,6 +477,7 @@ function MobileCards({
                 </span>
                 <span className="flex shrink-0 flex-col items-end text-sm">
                   <Money value={l.value.amount} />
+                  <ShareNote line={l} />
                   <span className="text-xs">{show(l)}</span>
                 </span>
               </li>

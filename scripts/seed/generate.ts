@@ -361,6 +361,16 @@ export function generate(today: string, seed = 20240601): SeedBatches {
       currency: 'EUR',
     },
     {
+      external_id: 'commun',
+      institution_external_id: 'beta',
+      name: 'Compte commun',
+      envelope: 'Courant',
+      role: 'courant',
+      currency: 'EUR',
+      // Compte personnel devenu commun : 50 % depuis l'arrivée du co-titulaire (D75).
+      ownership: [{ from: monthsAgo(12), share: '0.5' }],
+    },
+    {
       external_id: 'beta-ldds',
       institution_external_id: 'beta',
       name: 'LDDS',
@@ -406,6 +416,8 @@ export function generate(today: string, seed = 20240601): SeedBatches {
       envelope: 'Exchange',
       role: 'investissement',
       currency: 'EUR',
+      // Une partie est réservée à un proche : 80 % à moi depuis cette date (D75).
+      ownership: [{ from: monthsAgo(10), share: '0.8' }],
     },
     {
       external_id: 'zeta-strat',
@@ -573,7 +585,6 @@ export function generate(today: string, seed = 20240601): SeedBatches {
       quantity: qty.toString(),
       unit_price: p.toString(),
       amount: `-${r2(amount)}`,
-      ...(fee.gt(0) ? { fee: r2(fee) } : {}),
       ...(ccy ? { currency: ccy } : {}),
       label: `Achat ${ASSETS.find((a) => a.id === asset)!.name}`,
     });
@@ -590,7 +601,6 @@ export function generate(today: string, seed = 20240601): SeedBatches {
       quantity: `-${qty.toString()}`,
       unit_price: p.toString(),
       amount: r2(qty.times(p).minus(fee)),
-      ...(fee.gt(0) ? { fee: r2(fee) } : {}),
       ...(ccy ? { currency: ccy } : {}),
       label: `Vente ${ASSETS.find((a) => a.id === asset)!.name}`,
     });
@@ -1163,6 +1173,26 @@ export function generate(today: string, seed = 20240601): SeedBatches {
         ),
       );
     }
+    // Compte commun : ouvert il y a 18 mois, commun (50 %) depuis 12 mois. Aléa séparé : le reste du seed ne bouge pas.
+    if (day(3) >= monthsAgo(18) && inRange(day(3))) {
+      const jr = new Rng(seed + 7000 + year * 100 + month);
+      const joint = day(3) >= monthsAgo(12);
+      transfer('alpha-courant', 'commun', day(3), '400.00');
+      if (joint)
+        tx.push({
+          external_id: id('cot', day(4)),
+          account_external_id: 'commun',
+          date: day(4),
+          type: 'apport',
+          amount: '400.00',
+          label: 'Versement co-titulaire',
+        });
+      for (let k = 0; k < (joint ? 4 : 2); k++) {
+        const d = day(jr.int(5, 28));
+        if (inRange(d))
+          spend('commun', d, jr.euros(40, 120), 'alimentation', 'Marché Bio', 'Courses communes');
+      }
+    }
     // Zeta : achat ponctuel
     if (month % 4 === 0 && inRange(day(16))) {
       transfer('beta-courant', 'zeta', day(16), '200.00');
@@ -1289,7 +1319,6 @@ export function generate(today: string, seed = 20240601): SeedBatches {
         type: 'frais',
         asset_external_id: 'btc',
         amount: '-1.50',
-        fee: '1.50',
         label: 'Frais de réseau',
       });
       tx.push({

@@ -60,6 +60,8 @@ export const accounts = sqliteTable(
       .notNull()
       .references(() => assetClasses.key),
     hidden: integer('hidden', { mode: 'boolean' }).notNull().default(false),
+    /** Quote-part de détention datée, JSON [{ from, share }] (D75). */
+    ownership: text('ownership').notNull().default('[]'),
   },
   (t) => [uniqueIndex('accounts_source_ext').on(t.source, t.externalId)],
 );
@@ -109,7 +111,6 @@ export const transactions = sqliteTable(
     unitPrice: text('unit_price'),
     amount: text('amount').notNull(),
     currency: text('currency').notNull(),
-    fee: text('fee'),
     label: text('label'),
     merchant: text('merchant'),
     categoryKey: text('category_key').references(() => categories.key),
@@ -214,7 +215,7 @@ export const subscriptions = sqliteTable(
   (t) => [uniqueIndex('subscriptions_merchant').on(t.merchantKey)],
 );
 
-/** Cache recalculable : un point par jour × compte × actif (`asset_id` = '' pour la trésorerie). */
+/** Cache recalculable : un point par jour × compte × actif (`asset_id` = '' pour la trésorerie), à ma quote-part. */
 export const dailySnapshots = sqliteTable(
   'daily_snapshots',
   {
@@ -226,7 +227,9 @@ export const dailySnapshots = sqliteTable(
     valueEur: text('value_eur').notNull(),
     flowEur: text('flow_eur').notNull(),
     costEur: text('cost_eur').notNull(),
-    feesEur: text('fees_eur').notNull(),
+    /** Quote-part du jour et valeur totale (avant quote-part) ; les autres montants sont ma part. */
+    share: text('share').notNull().default('1'),
+    totalEur: text('total_eur').notNull().default('0'),
   },
   (t) => [
     primaryKey({ columns: [t.accountId, t.assetId, t.date] }),

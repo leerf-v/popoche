@@ -1,7 +1,9 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import {
+  applyOwnership,
   computeAccountSeries,
   decStr,
+  parseOwnership,
   mergeDebtAnchors,
   type CoreAsset,
   type CoreTransaction,
@@ -61,7 +63,6 @@ export function recomputeSnapshots(db: Db, today: string, accountIds?: string[])
       unitPrice: t.unitPrice,
       amount: t.amount,
       currency: t.currency,
-      fee: t.fee,
     });
     txByAccount.set(t.accountId, list);
   }
@@ -102,7 +103,9 @@ export function recomputeSnapshots(db: Db, today: string, accountIds?: string[])
         market,
         to: today,
       });
-      for (const s of series) {
+      const ownership = parseOwnership(account.ownership);
+      for (const raw of series) {
+        const s = applyOwnership(raw, ownership);
         for (const p of s.points) {
           rows.push({
             date: p.date,
@@ -113,7 +116,8 @@ export function recomputeSnapshots(db: Db, today: string, accountIds?: string[])
             valueEur: decStr(p.valueEur),
             flowEur: decStr(p.flowEur),
             costEur: decStr(p.costEur),
-            feesEur: decStr(p.feesEur),
+            share: decStr(p.share),
+            totalEur: decStr(p.totalEur),
           });
         }
       }

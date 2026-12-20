@@ -38,10 +38,10 @@ Outils : `get_summary`, `get_history`, `get_positions`, `get_cashflow`, `list_tr
 | Ligne | Un actif **dans un compte** (le même ETF dans un PEA et un CTO = deux lignes). La trésorerie ou la valeur déclarée d'un compte est sa ligne sans actif. |
 | Classe d'actifs | Taxonomie éditable (`liquidites`, `epargne`, `actions_etf`, `fonds`, `obligations`, `crypto`, `immobilier`, `metaux`, `autres`). |
 | Patrimoine | Brut = somme des actifs ; dettes = capitaux restant dus ; **net = brut − dettes**. |
-| +/− value | « Le joueur » : valeur − quantité × PRU (PRU = moyenne pondérée des achats, hors frais). Ne dépend pas de la période. |
+| Quote-part | Part du compte qui m'appartient, datée (100 % par défaut). **Tous les chiffres sont ma part** ; `total_value` et `share_pct` donnent la valeur réelle du compte et la part. |
+| +/− value | « Le joueur » : valeur − quantité × PRU (PRU = coût moyen payé par unité, frais inclus). Ne dépend pas de la période. |
 | Variation | « Le jeu » : valeur fin − valeur début − flux nets ; en % : TWR chaîné jour par jour. Neutralise apports, retraits, achats et ventes. Dividendes et intérêts sont du rendement. |
-| Frais | Cumulés, affichés à part, jamais déduits. |
-| Flux | Revenus/dépenses = types `revenu`/`depense` sur comptes courants ; virements internes exclus ; épargné = revenus − dépenses ; investi = virements nets vers épargne/investissement. |
+| Flux | Revenus/dépenses = types `revenu`/`depense` sur comptes courants ; virements internes exclus ; épargné = revenus − dépenses − pour autrui ; investi = ma part des virements nets vers épargne/investissement ; pour autrui = ce qui quitte mon patrimoine via un compte partagé. |
 | Abonnement | Attribut orthogonal à la catégorie. Détecté automatiquement (même marchand, montant ±15 %, intervalle régulier) ou déclaré. |
 
 ## Lire

@@ -48,21 +48,21 @@ curl -X POST "$POPOCHE_URL/v1/ingest?dry_run=true" -H "Authorization: Bearer $PO
 
 ## Signes
 
-- `amount` = impact **signé** sur la trésorerie du compte, **frais inclus** : négatif = sortie (dépense, achat), positif = entrée (revenu, vente).
+- `amount` = impact **signé** sur la trésorerie du compte : négatif = sortie (dépense, achat), positif = entrée (revenu, vente).
 - `quantity` = variation **signée** de la détention : positive = entrée (achat, apport de titres), négative = sortie (vente).
-- `fee` = part de frais incluse dans `amount` (positive). Les frais sont cumulés et affichés à part, jamais déduits des performances.
-- `unit_price` = prix unitaire **hors frais** (sert au PRU), dans la devise de la transaction.
+- **Pas de frais dans Popoche.** Pour un achat, `amount` est le coût réellement payé : le PRU est frais inclus (PRU = Σ coûts des entrées / Σ quantités entrées).
+- `unit_price` = prix unitaire, pour les apports et retraits de titres. Une quantité reçue sans paiement (intérêts en nature, titre offert) : `apport` avec `unit_price: "0"`.
 
 | Type | `amount` | `quantity` | Remarque |
 |---|---|---|---|
-| `achat` | ≤ 0 | > 0 | `asset_external_id` obligatoire ; `amount = −(quantité × prix + frais)` |
-| `vente` | ≥ 0 | < 0 | `amount = quantité × prix − frais` |
+| `achat` | ≤ 0 | > 0 | `asset_external_id` obligatoire ; `amount = −coût payé` |
+| `vente` | ≥ 0 | < 0 | `amount = montant reçu` |
 | `apport` | ≥ 0 | > 0 si titres | Argent ou titres qui entrent depuis l'extérieur |
 | `retrait` | ≤ 0 | < 0 si titres | |
 | `virement_interne` | ± | ± si titres | Deux jambes (une par compte) avec le **même `transfer_group`**. Exclu des revenus et dépenses. |
 | `dividende` | ≥ 0 | — | Avec `asset_external_id` : rendement de la ligne |
 | `interet` | ≥ 0 | — | Rendement de la trésorerie |
-| `frais` | ≤ 0 | — | Frais isolés (garde, réseau…) |
+| `frais` | ≤ 0 | — | Coût isolé d'un placement (garde, réseau…) : réduit la performance, n'est pas un retrait |
 | `revenu` | ≥ 0 | — | Sur un compte courant : compte dans les revenus |
 | `depense` | ± | — | Sur un compte courant : compte dans les dépenses (un remboursement marchand peut être positif). Sans catégorie → `a_classer`. |
 | `remboursement_dette` | ≤ 0 | — | Échéance de prêt depuis le compte courant |
@@ -87,6 +87,7 @@ curl -X POST "$POPOCHE_URL/v1/ingest?dry_run=true" -H "Authorization: Bearer $PO
 | `currency` | non | Défaut `EUR` |
 | `asset_class` | non | Classe de la ligne « trésorerie / valeur déclarée » du compte (défaut : `liquidites` pour courant et investissement, `epargne` pour épargne) |
 | `hidden` | non | Pris en compte à la création seulement |
+| `ownership` | non | Quote-part de détention datée : `[{ "from": "2026-01-01", "share": "0.5" }]` (`share` entre `"0"` et `"1"`). Avant la première date : 100 %. Tous les chiffres du compte sont ramenés à cette part. Prise en compte à la création seulement ; modifiable ensuite dans Réglages. Une part différente pour une partie du compte → deux comptes. |
 | `liability` | non | Pour `role = dette` : `initial_capital`, `rate` (%), `duration_months`, `start_date`, `schedule` (`[{ date, capital_remaining }]`) |
 
 ### assets
@@ -99,7 +100,7 @@ curl -X POST "$POPOCHE_URL/v1/ingest?dry_run=true" -H "Authorization: Bearer $PO
 | `valuation_mode` | non | `marche` (défaut, prix rafraîchis) ou `declare` (valeurs déclarées : FCPE, immobilier…) |
 
 ### transactions
-`external_id`, `account_external_id`, `date`, `type`, `amount` (requis) · `asset_external_id`, `quantity`, `unit_price`, `currency`, `fee`, `label`, `merchant`, `category`, `transfer_group` (optionnels). Une catégorie modifiée dans l'interface n'est plus écrasée par une ré-ingestion.
+`external_id`, `account_external_id`, `date`, `type`, `amount` (requis) · `asset_external_id`, `quantity`, `unit_price`, `currency`, `label`, `merchant`, `category`, `transfer_group` (optionnels). Une catégorie modifiée dans l'interface n'est plus écrasée par une ré-ingestion.
 
 ### prices
 `asset_external_id`, `timestamp`, `price` (requis) · `granularity` (`horaire` | `quotidien`, déduite si absente). Seule source de cours en production : pousser au moins un prix par actif `marche`, puis régulièrement. En développement, ils priment sur le fournisseur simulé.
@@ -134,7 +135,7 @@ curl -X POST "$POPOCHE_URL/v1/ingest?dry_run=true" -H "Authorization: Bearer $PO
     { "external_id": "cb-123", "account_external_id": "cc", "date": "2026-06-05", "type": "depense", "amount": "-42.90", "category": "alimentation", "merchant": "Marché" },
     { "external_id": "vir-1-out", "account_external_id": "cc", "date": "2026-06-03", "type": "virement_interne", "amount": "-200.00", "transfer_group": "vir-1" },
     { "external_id": "vir-1-in", "account_external_id": "cto", "date": "2026-06-03", "type": "virement_interne", "amount": "200.00", "transfer_group": "vir-1" },
-    { "external_id": "ach-1", "account_external_id": "cto", "date": "2026-06-04", "type": "achat", "asset_external_id": "world", "quantity": "1.9", "unit_price": "104.20", "amount": "-198.98", "fee": "1.00" }
+    { "external_id": "ach-1", "account_external_id": "cto", "date": "2026-06-04", "type": "achat", "asset_external_id": "world", "quantity": "1.9", "amount": "-198.98" }
   ],
   "prices": [{ "asset_external_id": "world", "timestamp": "2026-06-30", "price": "106.10" }]
 }

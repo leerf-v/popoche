@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, like, lte, or, sql } from 'drizzle-orm';
 import {
+  ONE,
   ZERO,
   addDays,
   addMonthsToMonth,
@@ -9,8 +10,11 @@ import {
   money,
   monthBounds,
   nextChargeDate,
+  ownershipTransfers,
+  parseOwnership,
   pct,
   ratio,
+  shareAt,
   type AccountRole,
   type CashflowT,
   type CashflowTrendT,
@@ -25,6 +29,7 @@ import {
   assetClasses,
   assets,
   categories,
+  dailySnapshots,
   subscriptions,
   transactions,
   type Db,
@@ -42,7 +47,18 @@ function categoryMap(db: Db) {
   );
 }
 
-/** Flux d'un mois sur les comptes courants visibles. */
+/** Quote-parts datées de tous les comptes (triées). */
+function ownershipMap(db: Db) {
+  return new Map(
+    db
+      .select({ id: accounts.id, ownership: accounts.ownership })
+      .from(accounts)
+      .all()
+      .map((a) => [a.id, parseOwnership(a.ownership)]),
+  );
+}
+
+/** Flux d'un mois sur les comptes courants visibles, à ma quote-part (D75, D76). */
 export function getCashflow(deps: Deps, month: string): CashflowT {
   return memo(deps, `cashflow:${month}`, () => {
     const { db } = deps.handle;
@@ -82,39 +98,79 @@ export function getCashflow(deps: Deps, month: string): CashflowT {
               id: transactions.id,
               accountId: transactions.accountId,
               group: transactions.transferGroup,
+              date: transactions.date,
+              amount: transactions.amount,
+              currency: transactions.currency,
             })
             .from(transactions)
             .where(inArray(transactions.transferGroup, groups))
             .all();
 
+    const owners = ownershipMap(db);
+    const shareOf = (accountId: string, date: string) => shareAt(owners.get(accountId) ?? [], date);
+    const courantSet = new Set(courant);
     const txs: CashflowTx[] = rows.map((r) => {
       const other = r.transferGroup
         ? legs.find((l) => l.group === r.transferGroup && l.accountId !== r.accountId)
         : undefined;
       const fx = market.fx(r.currency, r.date) ?? dec('1');
+      const s = shareOf(r.accountId, r.date);
+      const role = other
+        ? ((acctMap.get(other.accountId)?.role ?? null) as AccountRole | null)
+        : null;
+      // Montant de la jambe opposée à sa quote-part : vers l'épargne, ou entre comptes courants visibles.
+      const cpAmount =
+        other && role && (role !== 'courant' || courantSet.has(other.accountId))
+          ? dec(other.amount)
+              .times(market.fx(other.currency, other.date) ?? dec('1'))
+              .times(shareOf(other.accountId, other.date))
+              .toFixed()
+          : null;
       return {
         type: r.type as TransactionType,
-        amountEur: dec(r.amount).times(fx).toFixed(),
+        amountEur: dec(r.amount).times(fx).times(s).toFixed(),
         category: r.categoryKey,
+        shared: !s.eq(ONE),
         counterpartAccountId: other?.accountId ?? null,
-        counterpartRole: other
-          ? ((acctMap.get(other.accountId)?.role ?? null) as AccountRole | null)
-          : null,
+        counterpartRole: role,
+        counterpartAmountEur: cpAmount,
       };
     });
-    const cf = computeCashflow(txs, {
-      category: (k) => {
-        const c = cats.get(k);
-        return { name: c?.name ?? k, color: c?.color ?? '#8A8A8B' };
+    // Cessions de quote-part du mois : (s_avant − s_après) × valeur totale du compte la veille.
+    let ownershipOut = ZERO;
+    for (const a of accts) {
+      const periods = owners.get(a.id) ?? [];
+      if (a.hidden || periods.length === 0) continue;
+      ownershipOut = ownershipOut.plus(
+        ownershipTransfers(periods, from, to, (date) =>
+          db
+            .select({ v: dailySnapshots.totalEur })
+            .from(dailySnapshots)
+            .where(
+              and(eq(dailySnapshots.accountId, a.id), eq(dailySnapshots.date, addDays(date, -1))),
+            )
+            .all()
+            .reduce((acc, x) => acc.plus(x.v), ZERO),
+        ),
+      );
+    }
+    const cf = computeCashflow(
+      txs,
+      {
+        category: (k) => {
+          const c = cats.get(k);
+          return { name: c?.name ?? k, color: c?.color ?? '#8A8A8B' };
+        },
+        account: (id) => {
+          const a = acctMap.get(id);
+          return {
+            name: a?.name ?? id,
+            color: (a && classes.get(a.assetClassKey)?.color) ?? '#7A8494',
+          };
+        },
       },
-      account: (id) => {
-        const a = acctMap.get(id);
-        return {
-          name: a?.name ?? id,
-          color: (a && classes.get(a.assetClassKey)?.color) ?? '#7A8494',
-        };
-      },
-    });
+      ownershipOut,
+    );
     const withCat = (list: { key: string; value: typeof ZERO }[], total: typeof ZERO) =>
       list.map((x) => {
         const c = cats.get(x.key);
@@ -134,6 +190,7 @@ export function getCashflow(deps: Deps, month: string): CashflowT {
       savings_rate_pct: pct(cf.savingsRate),
       invested: eur(cf.invested),
       investment_rate_pct: pct(cf.investmentRate),
+      for_others: eur(cf.forOthers),
       income_by_category: withCat(cf.incomeByCategory, cf.income),
       expenses_by_category: withCat(cf.expensesByCategory, cf.expenses),
       sankey: {
@@ -235,27 +292,31 @@ export function listTransactions(deps: Deps, q: TransactionQuery): TransactionLi
     .all();
   const market = marketOf(deps);
   const subIdx = chargeIndex(deps);
+  const owners = ownershipMap(db);
   const page = rows.slice(0, q.limit);
   const lastRow = page[page.length - 1];
   return {
-    items: page.map(({ t, a, asset, c }) => ({
-      id: t.id,
-      date: t.date,
-      account: { id: a.id, name: a.name, role: a.role },
-      type: t.type as TransactionType,
-      label: t.label,
-      merchant: t.merchant,
-      category: c ? { key: c.key, name: c.name, color: c.color } : null,
-      amount: t.amount,
-      currency: t.currency,
-      amount_eur: eur(dec(t.amount).times(market.fx(t.currency, t.date) ?? dec('1'))),
-      asset: asset ? { id: asset.id, name: asset.name } : null,
-      quantity: t.quantity,
-      fee: t.fee,
-      subscription_id: subIdx.get(t.id) ?? null,
-      source: t.source,
-      external_id: t.externalId,
-    })),
+    items: page.map(({ t, a, asset, c }) => {
+      const share = shareAt(owners.get(a.id) ?? [], t.date);
+      return {
+        id: t.id,
+        date: t.date,
+        account: { id: a.id, name: a.name, role: a.role },
+        type: t.type as TransactionType,
+        label: t.label,
+        merchant: t.merchant,
+        category: c ? { key: c.key, name: c.name, color: c.color } : null,
+        amount: t.amount,
+        currency: t.currency,
+        amount_eur: eur(dec(t.amount).times(market.fx(t.currency, t.date) ?? dec('1'))),
+        asset: asset ? { id: asset.id, name: asset.name } : null,
+        quantity: t.quantity,
+        share_pct: share.eq(ONE) ? null : pct(share),
+        subscription_id: subIdx.get(t.id) ?? null,
+        source: t.source,
+        external_id: t.externalId,
+      };
+    }),
     next_cursor:
       rows.length > q.limit && lastRow
         ? Buffer.from(`${lastRow.t.date}|${lastRow.t.id}`).toString('base64url')
@@ -276,9 +337,29 @@ export function listSubscriptions(deps: Deps): SubscriptionListT {
       .where(sql`${subscriptions.status} <> 'ignore'`)
       .orderBy(asc(subscriptions.name))
       .all();
+    // Quote-part du compte du dernier prélèvement rattaché (les prix historisés restent en total).
+    const owners = ownershipMap(db);
+    const chargeIds = rows.flatMap((s) => {
+      const list = JSON.parse(s.charges) as { id: string }[];
+      const lastCharge = list[list.length - 1];
+      return lastCharge ? [lastCharge.id] : [];
+    });
+    const chargeAccount = new Map(
+      chargeIds.length === 0
+        ? []
+        : db
+            .select({ id: transactions.id, accountId: transactions.accountId })
+            .from(transactions)
+            .where(inArray(transactions.id, chargeIds))
+            .all()
+            .map((t) => [t.id, t.accountId] as const),
+    );
     const items = rows
       .map((s) => {
-        const amount = dec(s.amount);
+        const list = JSON.parse(s.charges) as { id: string }[];
+        const acct = chargeAccount.get(list[list.length - 1]?.id ?? '');
+        const share = acct ? shareAt(owners.get(acct) ?? [], today) : ONE;
+        const amount = dec(s.amount).times(share);
         const annual = annualCost(amount, s.frequency as Frequency);
         const history = (JSON.parse(s.history) as { date: string; from: string; to: string }[]).map(
           (h) => ({
@@ -294,6 +375,7 @@ export function listSubscriptions(deps: Deps): SubscriptionListT {
           name: s.name,
           category: c ? { key: c.key, name: c.name, color: c.color } : null,
           amount: eur(amount),
+          share_pct: share.eq(ONE) ? null : pct(share),
           frequency: s.frequency as Frequency,
           annual_cost: eur(annual),
           monthly_cost: eur(annual.div(12)),

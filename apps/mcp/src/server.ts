@@ -44,9 +44,9 @@ const qs = (params: Record<string, string | number | undefined>) => {
 
 const DEFINITIONS =
   'Montants : chaînes décimales en EUR ; pourcentages en unités de pourcent ("3.42" = 3,42 %). ' +
-  'Net = brut − dettes. +/− value (« le joueur ») = valeur − quantité × PRU (PRU hors frais), indépendante de la période. ' +
+  'Net = brut − dettes. +/− value (« le joueur ») = valeur − quantité × PRU (PRU frais inclus), indépendante de la période. ' +
   'Variation (« le jeu ») = valeur fin − valeur début − flux nets ; en % = TWR chaîné jour par jour, r = V / (V_veille + F) − 1. ' +
-  'Frais affichés à part, jamais déduits. Répartition = valeur / total des actifs du niveau parent, dettes exclues.';
+  'Chiffres à ma quote-part de détention (total_value, share_pct : valeur réelle et part). Répartition = valeur / total des actifs du niveau parent, dettes exclues.';
 
 const range = z
   .enum(RANGES)
@@ -87,7 +87,7 @@ export function createMcpServer(api: PopocheClient): McpServer {
     'get_positions',
     {
       title: 'Positions',
-      description: `Arbre global → classes d’actifs → lignes (une ligne = un actif dans un compte), avec valeur, +/− value, variation sur la période, répartition et frais. ${DEFINITIONS}`,
+      description: `Arbre global → classes d’actifs → lignes (une ligne = un actif dans un compte), avec valeur, PRU, +/− value, variation sur la période, répartition et quote-part. ${DEFINITIONS}`,
       inputSchema: { range },
     },
     async ({ range: r }) => reply(await api.get(`/v1/positions${qs({ range: r })}`)),

@@ -180,11 +180,13 @@ describe('lecture', () => {
     await call('POST', '/v1/ingest', miniBatch());
     const p = (await call('GET', '/v1/positions?range=TOUT')).json as J;
     const etf = p.classes.flatMap((c: J) => c.lines).find((l: J) => l.name === 'ETF Monde');
-    // 10 × 110 = 1100 ; PRU 100 hors frais → +100 (+10 %)
+    // 10 × 110 = 1100 ; PRU frais inclus 100,1 → +99 (+9,89 %)
     expect(etf.value.amount).toBe('1100.00');
-    expect(etf.gain.amount).toBe('100.00');
-    expect(etf.gain_pct).toBe('10.00');
-    expect(etf.fees.amount).toBe('1.00');
+    expect(etf.unit_cost.amount).toBe('100.1');
+    expect(etf.gain.amount).toBe('99.00');
+    expect(etf.gain_pct).toBe('9.89');
+    expect(etf.share_pct).toBe('100.00');
+    expect(etf.total_value.amount).toBe('1100.00');
     // ligne USD perdante : 8 × 40 × 0.92 = 294.40 ; coût 8 × 50 × 0.90 = 360
     const us = p.classes.flatMap((c: J) => c.lines).find((l: J) => l.name === 'Action US');
     expect(us.value.amount).toBe('294.40');
@@ -208,6 +210,94 @@ describe('lecture', () => {
       .filter((l: J) => l.source === 'center')
       .reduce((a: number, l: J) => a + Number(l.value), 0);
     expect(into).toBeCloseTo(out, 2);
+  });
+
+  it('quote-part datée : ma part partout, « Pour autrui » dans les flux', async () => {
+    const { call } = await makeApp();
+    const leg = (g: string, account: string, date: string, amount: string) => ({
+      external_id: `${g}-${account}`,
+      account_external_id: account,
+      date,
+      type: 'virement_interne',
+      amount,
+      transfer_group: g,
+    });
+    const r = await call('POST', '/v1/ingest', {
+      source: 'test-quote-part',
+      accounts: [
+        { external_id: 'cc', name: 'Courant', role: 'courant' },
+        {
+          external_id: 'joint',
+          name: 'Compte commun',
+          role: 'courant',
+          ownership: [{ from: '2026-03-01', share: '0.5' }],
+        },
+        {
+          external_id: 'crypto',
+          name: 'Crypto',
+          role: 'investissement',
+          ownership: [{ from: '2026-01-01', share: '0.8' }],
+        },
+      ],
+      transactions: [
+        {
+          external_id: 'a',
+          account_external_id: 'cc',
+          date: '2026-02-01',
+          type: 'apport',
+          amount: '1000',
+        },
+        leg('v1', 'cc', '2026-02-02', '-200'),
+        leg('v1', 'joint', '2026-02-02', '200'),
+        leg('v2', 'cc', '2026-03-05', '-200'),
+        leg('v2', 'joint', '2026-03-05', '200'),
+        {
+          external_id: 'co',
+          account_external_id: 'joint',
+          date: '2026-03-05',
+          type: 'apport',
+          amount: '200',
+        },
+        {
+          external_id: 'd',
+          account_external_id: 'joint',
+          date: '2026-03-06',
+          type: 'depense',
+          amount: '-100',
+          category: 'alimentation',
+        },
+        leg('v3', 'cc', '2026-04-02', '-100'),
+        leg('v3', 'crypto', '2026-04-02', '100'),
+      ],
+    });
+    expect((r.json as J).errors).toEqual([]);
+
+    const accts = (await call('GET', '/v1/accounts')).json as unknown as J[];
+    const joint = accts.find((a) => a.name === 'Compte commun')!;
+    expect(joint.total_value.amount).toBe('500.00');
+    expect(joint.share_pct).toBe('50.00');
+    expect(joint.value.amount).toBe('250.00');
+    const s = (await call('GET', '/v1/summary?range=TOUT')).json as J;
+    expect(s.net.amount).toBe('830.00'); // 500 + 250 + 80
+
+    const feb = (await call('GET', '/v1/cashflow?month=2026-02')).json as J;
+    expect(feb.for_others.amount).toBe('0.00');
+    const mar = (await call('GET', '/v1/cashflow?month=2026-03')).json as J;
+    expect(mar.expenses.amount).toBe('50.00');
+    // cession 100 + (200 versés − 100 à moi) − 100 reçus du co-titulaire
+    expect(mar.for_others.amount).toBe('100.00');
+    expect(mar.saved.amount).toBe('-150.00');
+    const apr = (await call('GET', '/v1/cashflow?month=2026-04')).json as J;
+    expect(apr.invested.amount).toBe('80.00');
+    expect(apr.for_others.amount).toBe('20.00');
+    expect(apr.sankey.nodes.find((n: J) => n.id === 'others').value).toBe('20.00');
+
+    const tx = ((await call('GET', `/v1/transactions?account=${joint.id}`)).json as J).items;
+    expect(tx.find((t: J) => t.type === 'depense').share_pct).toBe('50.00');
+
+    const patched = (await call('PATCH', `/v1/accounts/${joint.id}`, { ownership: [] })).json as J;
+    expect(patched.value.amount).toBe('500.00');
+    expect(patched.share_pct).toBe('100.00');
   });
 
   it('recatégorisation : non écrasée par une ré-ingestion', async () => {

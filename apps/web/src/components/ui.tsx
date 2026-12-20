@@ -43,11 +43,13 @@ export function Pct({
   value,
   signed = true,
   colored = false,
+  decimals,
   className,
 }: {
   value: string | null;
   signed?: boolean;
   colored?: boolean;
+  decimals?: number;
   className?: string;
 }) {
   const t = tone(value);
@@ -60,7 +62,7 @@ export function Pct({
         className,
       )}
     >
-      {formatPct(value, { signed })}
+      {formatPct(value, { signed, decimals })}
     </span>
   );
 }
