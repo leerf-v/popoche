@@ -28,7 +28,7 @@ connectors/<connecteur>/
   connector.ts   parse(fichier) → lot normé (fonction pure, déterministe)
 ```
 
-Il s'écrit une fois, puis chaque nouveau dépôt est ingéré sans intervention. Les connecteurs et la boîte de dépôt vivent à côté de la base (`data/connectors/`, `data/inbox/`, ou le volume `/data` en prod), hors dépôt : ils nomment des établissements réels. Le contrat est décrit dans [`docs/INGESTION.md`](docs/INGESTION.md#connecteurs).
+Il s'écrit une fois, puis chaque nouveau dépôt est ingéré sans intervention. Un virement entre deux établissements arrive en deux jambes, une par connecteur : Popoche les apparie seul (montant opposé, à quelques jours d'écart). Les connecteurs et la boîte de dépôt vivent à côté de la base (`data/connectors/`, `data/inbox/`, ou le volume `/data` en prod), hors dépôt : ils nomment des établissements réels. Le contrat est décrit dans [`docs/INGESTION.md`](docs/INGESTION.md#connecteurs).
 
 **Fraîcheur** : pour chaque compte, Popoche expose la date de la dernière donnée reçue et la cadence attendue (`GET /v1/freshness`, MCP). Un agent la lit et rappelle quel export déposer. Popoche, lui, n'envoie aucune notification.
 

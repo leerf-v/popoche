@@ -59,7 +59,7 @@ curl -X POST "$POPOCHE_URL/v1/ingest?dry_run=true" -H "Authorization: Bearer $PO
 | `vente` | ≥ 0 | < 0 | `amount = montant reçu` |
 | `apport` | ≥ 0 | > 0 si titres | Argent ou titres qui entrent depuis l'extérieur |
 | `retrait` | ≤ 0 | < 0 si titres | |
-| `virement_interne` | ± | ± si titres | Deux jambes (une par compte) avec le **même `transfer_group`**. Exclu des revenus et dépenses. |
+| `virement_interne` | ± | ± si titres | Deux jambes (une par compte) avec le **même `transfer_group`**. Sans `transfer_group`, Popoche cherche lui-même la jambe opposée (voir « Virements entre établissements »). Exclu des revenus et dépenses. |
 | `dividende` | ≥ 0 | — | Avec `asset_external_id` : rendement de la ligne |
 | `interet` | ≥ 0 | — | Rendement de la trésorerie |
 | `frais` | ≤ 0 | — | Coût isolé d'un placement (garde, réseau…) : réduit la performance, n'est pas un retrait |
@@ -201,6 +201,12 @@ cc,bk,Compte courant,courant,courant,EUR,
 pea,bk,PEA,PEA,investissement,EUR,
 ```
 
+## Virements entre établissements
+
+Chaque établissement ne voit qu'une jambe d'un virement vers un autre établissement. Le connecteur la déclare `virement_interne` **sans** `transfer_group`. Après chaque lot, Popoche apparie les jambes seules, toutes sources confondues : une sortie et une entrée de **montant opposé**, même devise, sur deux comptes différents, à **7 jours** d'écart au plus. Priorité aux paires d'une même source (deux comptes d'un même établissement), puis à la plus proche dans le temps. Le `transfer_group` posé commence par `auto:`. L'appariement est recalculé sur l'ensemble à chaque lot et à chaque annulation : il ne dépend pas de l'ordre des dépôts.
+
+Une jambe restée seule (compte non suivi dans Popoche) est un mouvement vers ou depuis l'extérieur : elle n'est ni un revenu ni une dépense.
+
 ## Annulation d'un lot
 
 `DELETE /v1/import-batches/{id}` rejoue le journal du lot à l'envers : éléments créés supprimés, éléments modifiés restaurés, puis recalcul. Si un élément créé par ce lot est encore utilisé par un lot plus récent (ex. un compte), l'annulation est refusée (`409 batch_in_use`) : annulez d'abord les lots plus récents.
@@ -230,7 +236,7 @@ export default {
   source: 'banque-alpha', // source des lots ; partageable entre connecteurs d'un même établissement
   cadence_days: 30, // fréquence attendue des dépôts (fraîcheur)
   accepts: (name: string) => name.endsWith('.csv'), // optionnel
-  // Fonction pure : ni réseau ni disque. `read` : text, csv, table, json, xlsx, excelDate.
+  // Fonction pure : ni réseau ni disque. `read` : text, csv, table, json, xlsx, xlsb, excelDate.
   parse: (file: Uint8Array, name: string, read: Readers) => ({
     accounts: [/* … */],
     transactions: [/* … external_id déterministes, catégorie incluse */],

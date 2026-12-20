@@ -657,10 +657,8 @@ describe('ingestion : cohérence des signes', () => {
       }),
     ).toBeNull();
   });
-  it('exige un transfer_group pour un virement interne', () => {
-    expect(checkTransactionSigns({ ...base, type: 'virement_interne', amount: '-100' })?.path).toBe(
-      'transfer_group',
-    );
+  it('accepte un virement interne sans transfer_group (jambe seule, D86)', () => {
+    expect(checkTransactionSigns({ ...base, type: 'virement_interne', amount: '-100' })).toBeNull();
   });
 });
 

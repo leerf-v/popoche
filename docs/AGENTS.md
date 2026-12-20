@@ -70,7 +70,7 @@ Envoi direct d'un lot normé (ce qui n'a pas de fichier, ou en attendant les con
 
 Bonnes pratiques :
 - Fournir la **catégorie** avec chaque dépense et revenu (Popoche ne catégorise pas automatiquement) ; sinon `a_classer`.
-- Toujours deux jambes pour un virement interne, avec le même `transfer_group`.
+- Virement interne : deux jambes avec le même `transfer_group` ; une jambe vers un autre établissement se déclare sans `transfer_group`, Popoche l'apparie (D86).
 - Décimaux en chaînes, signes conformes au tableau de `docs/INGESTION.md`.
 - Pour un compte sans détail de transactions (PEE, immobilier), pousser des `valuations` régulières.
 - **Aucun cours n'est simulé en production** : pousser les `prices` de chaque actif coté (puis régulièrement) et les `fx_rates` vers l'EUR de chaque autre devise, sinon la valeur est fausse ou la valorisation échoue.

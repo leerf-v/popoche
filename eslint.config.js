@@ -11,6 +11,7 @@ export default tseslint.config(
       'packages/db/migrations/**',
       'playwright-report/**',
       'test-results/**',
+      'data/**', // données privées, hors dépôt (connecteurs réels compris)
     ],
   },
   js.configs.recommended,

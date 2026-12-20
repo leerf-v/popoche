@@ -9,5 +9,6 @@ export * from './performance';
 export * from './cashflow';
 export * from './subscriptions';
 export * from './series';
+export * from './transfers';
 export * from './schemas/ingest';
 export * from './schemas/read';

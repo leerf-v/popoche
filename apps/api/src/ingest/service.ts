@@ -25,6 +25,7 @@ import {
 import { bump, newId, type Deps } from '../deps';
 import { ApiFailure, zodToFailure } from '../errors';
 import { runDetection } from '../engine/detection';
+import { AUTO_GROUP, linkTransfers } from '../engine/transfers';
 import {
   accountsHoldingAssets,
   accountsWithCurrency,
@@ -295,7 +296,12 @@ function writeTransaction(w: BatchWriter, it: IngestTransactionT): Outcome {
     merchant: it.merchant ?? null,
     category_key: overridden ? (existing!.category_key as string | null) : category,
     category_overridden: overridden ? 1 : 0,
-    transfer_group: it.transfer_group ?? null,
+    // Une paire trouvée par Popoche (D86) survit à la réingestion d'une jambe seule.
+    transfer_group:
+      it.transfer_group ??
+      (String(existing?.transfer_group ?? '').startsWith(AUTO_GROUP)
+        ? String(existing!.transfer_group)
+        : null),
   });
   if (outcome !== 'unchanged') {
     w.touchedAccounts.add(accountId);
@@ -542,6 +548,7 @@ export function ingest(deps: Deps, raw: unknown, opts: IngestOptions): IngestRes
       ...accountsWithCurrency(db, [...writer.touchedCurrencies]),
     ]);
     if (accountsToRecompute.size > 0) recomputeSnapshots(db, today, [...accountsToRecompute]);
+    if (writer.transactionsChanged) linkTransfers(sqlite);
     if (writer.transactionsChanged || writer.subscriptionsChanged) runDetection(db, today);
     bump(deps);
   }
@@ -608,6 +615,7 @@ export function cancelBatch(deps: Deps, id: string): { cancelled: boolean; rever
   sqlite
     .prepare("DELETE FROM subscriptions WHERE origin = 'detection' AND status = 'detecte'")
     .run();
+  linkTransfers(sqlite);
   recomputeSnapshots(db, today);
   runDetection(db, today);
   bump(deps);

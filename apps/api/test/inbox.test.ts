@@ -38,25 +38,14 @@ async function setup(nowIso = '2026-06-15T10:00:00Z') {
   return { ...ctx, inboxDir, depositCsv };
 }
 
-/** XLSX minimal (ZIP + XML) pour tester le lecteur sans dépendance. */
-function makeXlsx(): Uint8Array {
-  const entries: Record<string, string> = {
-    'xl/workbook.xml':
-      '<workbook><sheets><sheet name="Opérations" sheetId="1" r:id="rId1"/></sheets></workbook>',
-    'xl/_rels/workbook.xml.rels':
-      '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
-    'xl/sharedStrings.xml':
-      '<sst><si><t>Date</t></si><si><t>Montant</t></si><si><r><t>Café &amp; </t></r><r><t>co</t></r></si></sst>',
-    'xl/worksheets/sheet1.xml':
-      '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c></row>' +
-      '<row r="2"><c r="A2"><v>46174</v></c><c r="B2" t="s"><v>2</v></c><c r="C2"><v>-12.30</v></c></row></sheetData></worksheet>',
-  };
+/** Archive ZIP minimale (deflate), sans dépendance. */
+function zip(entries: Record<string, string | Uint8Array>): Uint8Array {
   const parts: Buffer[] = [];
   const central: Buffer[] = [];
   let offset = 0;
-  for (const [name, xml] of Object.entries(entries)) {
+  for (const [name, content] of Object.entries(entries)) {
     const n = Buffer.from(name);
-    const data = deflateRawSync(Buffer.from(xml));
+    const data = deflateRawSync(typeof content === 'string' ? Buffer.from(content) : content);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(8, 8);
@@ -81,6 +70,68 @@ function makeXlsx(): Uint8Array {
   return new Uint8Array(Buffer.concat([...parts, cd, end]));
 }
 
+/** XLSX minimal (XML) pour tester le lecteur. */
+const makeXlsx = () =>
+  zip({
+    'xl/workbook.xml':
+      '<workbook><sheets><sheet name="Opérations" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels':
+      '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/sharedStrings.xml':
+      '<sst><si><t>Date</t></si><si><t>Montant</t></si><si><r><t>Café &amp; </t></r><r><t>co</t></r></si></sst>',
+    'xl/worksheets/sheet1.xml':
+      '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c></row>' +
+      '<row r="2"><c r="A2"><v>46174</v></c><c r="B2" t="s"><v>2</v></c><c r="C2"><v>-12.30</v></c></row></sheetData></worksheet>',
+  });
+
+/** XLSB minimal : enregistrements BIFF12 (type, taille, contenu). */
+function makeXlsb(): Uint8Array {
+  const varint = (n: number) => {
+    const out: number[] = [];
+    do {
+      out.push((n & 0x7f) | (n > 0x7f ? 0x80 : 0));
+      n >>= 7;
+    } while (n > 0);
+    return out;
+  };
+  const rec = (type: number, body: Buffer) =>
+    Buffer.concat([Buffer.from([...varint(type), ...varint(body.length)]), body]);
+  const wide = (s: string) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32LE(s.length);
+    return Buffer.concat([len, Buffer.from(s, 'utf16le')]);
+  };
+  const u32 = (...ns: number[]) => {
+    const b = Buffer.alloc(4 * ns.length);
+    ns.forEach((n, i) => b.writeUInt32LE(n, 4 * i));
+    return b;
+  };
+  const real = (col: number, v: number) => {
+    const b = Buffer.alloc(16);
+    b.writeUInt32LE(col, 0);
+    b.writeDoubleLE(v, 8);
+    return b;
+  };
+  return zip({
+    'xl/workbook.bin': rec(156, Buffer.concat([u32(0, 1), wide('rId1'), wide('Journal')])),
+    'xl/_rels/workbook.bin.rels':
+      '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.bin"/></Relationships>',
+    'xl/sharedStrings.bin': Buffer.concat([
+      rec(19, Buffer.concat([Buffer.from([0]), wide('Fonds')])),
+      rec(19, Buffer.concat([Buffer.from([0]), wide('Fonds Delta')])),
+    ]),
+    'xl/worksheets/sheet1.bin': Buffer.concat([
+      rec(0, u32(0)),
+      rec(7, u32(0, 0, 0)),
+      rec(0, u32(1)),
+      rec(7, u32(0, 0, 1)),
+      rec(2, u32(1, 0, (46174 << 2) | 2)), // RK entier
+      rec(5, real(2, -12.3)),
+      rec(6, Buffer.concat([u32(3, 0), wide('note')])),
+    ]),
+  });
+}
+
 describe('lecteurs fournis aux connecteurs', () => {
   it('CSV, table, encodage latin1, date Excel', () => {
     const latin1 = new Uint8Array(Buffer.from('libellé;montant\nCafé;-3,50\n', 'latin1'));
@@ -96,6 +147,12 @@ describe('lecteurs fournis aux connecteurs', () => {
         ['Date', '', 'Montant'],
         ['46174', 'Café & co', '-12.30'],
       ],
+    });
+  });
+
+  it('XLSB : enregistrements binaires, chaînes partagées, nombres RK et réels', () => {
+    expect(readers.xlsb(makeXlsb())).toEqual({
+      Journal: [['Fonds'], ['Fonds Delta', '46174', '-12.3', 'note']],
     });
   });
 });

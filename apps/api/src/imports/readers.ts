@@ -12,6 +12,8 @@ export interface Readers {
   json(file: Uint8Array | string): unknown;
   /** Classeur XLSX → { feuille: lignes de cellules }. Nombres tels qu'écrits dans le fichier (chaînes exactes). */
   xlsx(file: Uint8Array): Record<string, string[][]>;
+  /** Classeur XLSB (binaire) → { feuille: lignes de cellules }. Nombres en écriture décimale la plus courte. */
+  xlsb(file: Uint8Array): Record<string, string[][]>;
   /** Numéro de série de date Excel → AAAA-MM-JJ. */
   excelDate(serial: string | number): string;
 }
@@ -123,11 +125,102 @@ function xlsx(file: Uint8Array): Record<string, string[][]> {
   return sheets;
 }
 
+// ——— XLSB : mêmes archives ZIP, feuilles en enregistrements binaires BIFF12 ———
+
+/** Enregistrements BIFF12 : type et taille en entiers variables (7 bits par octet). */
+function* records(buf: Uint8Array): Generator<{ type: number; data: DataView }> {
+  let p = 0;
+  const varint = (max: number) => {
+    let v = 0;
+    for (let i = 0; i < max; i++) {
+      const b = buf[p++]!;
+      v |= (b & 0x7f) << (7 * i);
+      if (!(b & 0x80)) break;
+    }
+    return v;
+  };
+  while (p < buf.length) {
+    const type = varint(2);
+    const size = varint(4);
+    yield { type, data: new DataView(buf.buffer, buf.byteOffset + p, size) };
+    p += size;
+  }
+}
+
+/** XLWideString : longueur (uint32, en caractères) puis UTF-16LE. */
+function wide(d: DataView, at: number): { s: string; end: number } {
+  const n = d.getUint32(at, true);
+  const bytes = new Uint8Array(d.buffer, d.byteOffset + at + 4, n * 2);
+  return { s: new TextDecoder('utf-16le').decode(bytes), end: at + 4 + n * 2 };
+}
+
+/** Nombre RK : entier ou double tronqué, éventuellement divisé par 100. */
+function rk(v: number): string {
+  let n: number;
+  if (v & 2) n = v >> 2;
+  else {
+    const b = new DataView(new ArrayBuffer(8));
+    b.setUint32(4, v & 0xfffffffc, true);
+    n = b.getFloat64(0, true);
+  }
+  return String(v & 1 ? n / 100 : n);
+}
+
+function xlsb(file: Uint8Array): Record<string, string[][]> {
+  const files = unzip(file);
+  const shared: string[] = [];
+  for (const r of records(files.get('xl/sharedStrings.bin') ?? new Uint8Array()))
+    if (r.type === 19) shared.push(wide(r.data, 1).s);
+  const rels = new Map(
+    [
+      ...new TextDecoder()
+        .decode(files.get('xl/_rels/workbook.bin.rels') ?? new Uint8Array())
+        .matchAll(/<Relationship\s[^>]*>/g),
+    ].map((m) => [
+      /Id="([^"]+)"/.exec(m[0])?.[1] ?? '',
+      (/Target="([^"]+)"/.exec(m[0])?.[1] ?? '').replace(/^\/?(xl\/)?/, 'xl/'),
+    ]),
+  );
+  const sheets: Record<string, string[][]> = {};
+  for (const r of records(files.get('xl/workbook.bin') ?? new Uint8Array())) {
+    if (r.type !== 156) continue; // BrtBundleSh
+    const relLen = r.data.getUint32(8, true);
+    const rid = relLen === 0xffffffff ? '' : wide(r.data, 8).s;
+    const name = wide(r.data, relLen === 0xffffffff ? 12 : 12 + relLen * 2).s;
+    const rows = new Map<number, string[]>();
+    let row: string[] = [];
+    for (const c of records(files.get(rels.get(rid) ?? '') ?? new Uint8Array())) {
+      const d = c.data;
+      if (c.type === 0) {
+        row = [];
+        rows.set(d.getUint32(0, true), row);
+        continue;
+      }
+      let value: string | null = null;
+      if (c.type === 2) value = rk(d.getUint32(8, true));
+      else if (c.type === 4 || c.type === 10) value = d.getUint8(8) ? 'TRUE' : 'FALSE';
+      else if (c.type === 5 || c.type === 9) value = String(d.getFloat64(8, true));
+      else if (c.type === 6 || c.type === 8) value = wide(d, 8).s;
+      else if (c.type === 7) value = shared[d.getUint32(8, true)] ?? '';
+      if (value === null) continue;
+      const col = d.getUint32(0, true);
+      while (row.length < col) row.push('');
+      row[col] = value;
+    }
+    sheets[name] = [...rows.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([, cells]) => cells)
+      .filter((cells) => cells.some((x) => x.trim() !== ''));
+  }
+  return sheets;
+}
+
 export const readers: Readers = {
   text: decode,
   csv: (file, encoding) => parseCsv(typeof file === 'string' ? file : decode(file, encoding)),
   table,
   json: (file) => JSON.parse(typeof file === 'string' ? file : decode(file)) as unknown,
   xlsx,
+  xlsb,
   excelDate,
 };

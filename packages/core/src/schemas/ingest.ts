@@ -131,7 +131,9 @@ export const IngestTransaction = z.object({
   transfer_group: z
     .string()
     .optional()
-    .describe('Relie les deux jambes d’un virement interne (même valeur sur chaque jambe).'),
+    .describe(
+      'Relie les deux jambes d’un virement interne (même valeur sur chaque jambe). Absent : Popoche cherche la jambe opposée dans tous les lots (montant opposé, au plus 7 jours d’écart).',
+    ),
 });
 
 export const IngestPrice = z.object({
@@ -339,13 +341,7 @@ export function checkTransactionSigns(
         };
       return null;
     case 'virement_interne':
-      if (!t.transfer_group)
-        return {
-          path: 'transfer_group',
-          message: 'Un virement interne relie deux jambes.',
-          hint: 'Donnez la même valeur transfer_group aux deux jambes.',
-        };
-      return null;
+      return null; // sans transfer_group : jambe seule, appariée par Popoche (D86)
     case 'depense':
       return null; // un remboursement marchand peut être positif
   }
