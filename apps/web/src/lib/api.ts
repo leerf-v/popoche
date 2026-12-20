@@ -8,6 +8,7 @@ import type {
   ImportBatchItemT,
   PositionsT,
   Range,
+  SettingsT,
   SubscriptionListT,
   SubscriptionStatus,
   SummaryT,
@@ -123,6 +124,9 @@ export const api = {
     },
   ) =>
     request<AccountItemT>(`/v1/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  settings: () => request<SettingsT>('/v1/settings'),
+  patchSettings: (patch: Partial<SettingsT>) =>
+    request<SettingsT>('/v1/settings', { method: 'PATCH', body: JSON.stringify(patch) }),
   tokens: () => request<TokenItemT[]>('/v1/tokens'),
   createToken: (name: string, scopes: ('read' | 'write')[]) =>
     request<TokenItemT & { token: string }>('/v1/tokens', {

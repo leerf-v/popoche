@@ -26,6 +26,7 @@ import {
 import { accounts, assetClasses, assets, dailySnapshots, institutions, prices } from '@popoche/db';
 import { memo, type Deps } from '../deps';
 import { loadMarket, type LoadedMarket } from '../engine/market';
+import { readSettings } from '../settings';
 
 /** Données de marché mémoïsées pour la version courante (lecture seule). */
 export function marketOf(deps: Deps): LoadedMarket {
@@ -150,10 +151,15 @@ export function loadPortfolio(deps: Deps): Portfolio {
 }
 
 /** Indice du jour de référence (début de période) dans les tableaux ; −1 = avant tout (valeur 0). */
-function startIndex(p: Portfolio, range: Range): { index: number; date: IsoDate | null } {
-  const start = rangeStart(range, p.today);
+function startIndex(
+  deps: Deps,
+  p: Portfolio,
+  range: Range,
+): { index: number; date: IsoDate | null } {
+  const start = rangeStart(range, p.today, readSettings(deps.handle.db).analysis_start);
   if (start === null) return { index: -1, date: null };
-  return { index: Math.min(diffDays(p.origin, start), p.days - 1), date: start };
+  const i = diffDays(p.origin, start);
+  return { index: i < 0 ? -1 : Math.min(i, p.days - 1), date: start };
 }
 
 function aggregate(p: Portfolio, keys: string[], fromIndex: number) {
@@ -180,7 +186,7 @@ const valueToday = (p: Portfolio, key: string) => p.values.get(key)![p.days - 1]
 export function getSummary(deps: Deps, range: Range): SummaryT {
   return memo(deps, `summary:${range}:${deps.clock.today()}`, () => {
     const p = loadPortfolio(deps);
-    const s = startIndex(p, range);
+    const s = startIndex(deps, p, range);
     const all = visible(p).map((m) => m.key);
     const perf = aggregate(p, all, s.index);
     const gross = assetKeys(p).reduce((a, m) => a.plus(valueToday(p, m.key)), ZERO);
@@ -209,7 +215,7 @@ export function getHistory(deps: Deps, range: Range, metric: 'net' | 'brut'): Hi
     () => {
       const p = loadPortfolio(deps);
       const keys = (metric === 'net' ? visible(p) : assetKeys(p)).map((m) => m.key);
-      const s = startIndex(p, range);
+      const s = startIndex(deps, p, range);
       const sumAt = (i: number) =>
         i < 0 ? ZERO : keys.reduce((a, k) => a.plus(p.values.get(k)![i]!), ZERO);
       const startValue = sumAt(s.index);
@@ -378,7 +384,7 @@ function unitCost(st: LastState | undefined, assetId: string | null) {
 export function getPositions(deps: Deps, range: Range): PositionsT {
   return memo(deps, `positions:${range}:${deps.clock.today()}`, () => {
     const p = loadPortfolio(deps);
-    const s = startIndex(p, range);
+    const s = startIndex(deps, p, range);
     const metas = assetKeys(p);
     const gross = metas.reduce((a, m) => a.plus(valueToday(p, m.key)), ZERO);
 

@@ -281,6 +281,12 @@ export const sessions = sqliteTable('sessions', {
   expiresAt: text('expires_at').notNull(),
 });
 
+/** Réglages globaux (clé → valeur JSON). */
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+});
+
 export const jobLocks = sqliteTable('job_locks', {
   name: text('name').primaryKey(),
   lockedUntil: text('locked_until').notNull(),

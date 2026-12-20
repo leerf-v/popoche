@@ -77,6 +77,7 @@ Choix d’implémentation et leurs alternatives écartées. Format : contexte �
 - **D76 — « Pour autrui ».** Ce qui quitte mon patrimoine via un compte partagé est une sortie, comme une dépense : part d'autrui de mes virements vers ce compte, moins ma part des apports d'un autre détenteur (`apport` sur un compte partagé), plus les cessions de quote-part ((s_avant − s_après) × valeur de la veille). Net positif → destination « Pour autrui » du Sankey ; négatif → source « Reçu d'autrui ». Épargné = revenus − dépenses − pour autrui. Investi = ma part de la jambe épargne/investissement. Aucune catégorie à saisir.
 - **D77 — Affichage de la quote-part.** Partout, la valeur est ma part ; une ligne ou un compte détenu en partie affiche en dessous « 50 % de [valeur totale] ». Transactions : montant total et « dont 50 % à vous ». Abonnements : ma part du montant, historique des prix en montants totaux (un changement de quote-part n'est pas une hausse). La colonne « Frais » devient « PRU » (avec la quantité détenue).
 - **D78 — Frais isolés = performance.** Un `frais` sur un placement (garde, réseau) réduit la performance, ce n'est plus un retrait (remplace D20 pour ce point). Sur un compte courant, un frais bancaire reste une `depense`.
+- **D79 — Date de début d'analyse.** Réglage global (`settings.analysis_start`, Réglages › Analyse) : la période TOUT part de cette date au lieu du premier mouvement. Simple borne d'affichage et de calcul de période : les données antérieures restent en base et dans les cumuls (valeur, PRU, +/− value).
 
 ## Idées écartées
 

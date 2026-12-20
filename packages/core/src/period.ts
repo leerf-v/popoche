@@ -5,9 +5,14 @@ export type Range = (typeof RANGES)[number];
 
 /**
  * Jour de référence du début de période : la valeur de départ est la clôture de ce jour,
- * la période couvre ]start, today]. `null` pour TOUT (départ à zéro, avant tout mouvement).
+ * la période couvre ]start, today]. TOUT : la date de début d'analyse si elle est réglée, sinon
+ * `null` (départ à zéro, avant tout mouvement).
  */
-export function rangeStart(range: Range, today: IsoDate): IsoDate | null {
+export function rangeStart(
+  range: Range,
+  today: IsoDate,
+  analysisStart: IsoDate | null = null,
+): IsoDate | null {
   switch (range) {
     case '1J':
       return addDays(today, -1);
@@ -24,6 +29,6 @@ export function rangeStart(range: Range, today: IsoDate): IsoDate | null {
     case '1A':
       return addMonths(today, -12);
     case 'TOUT':
-      return null;
+      return analysisStart !== null && analysisStart < today ? analysisStart : null;
   }
 }

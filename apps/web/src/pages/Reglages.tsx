@@ -41,6 +41,7 @@ const SECTIONS = [
   { id: 'comptes', label: 'Comptes' },
   { id: 'api', label: 'Accès API' },
   { id: 'imports', label: 'Journal des imports' },
+  { id: 'analyse', label: 'Analyse' },
   { id: 'apparence', label: 'Apparence' },
   { id: 'export', label: 'Export' },
 ];
@@ -78,6 +79,7 @@ export function ReglagesPage() {
       <Accounts />
       <Tokens />
       <Imports />
+      <Analysis />
       <Appearance />
       <Section title="Export des données" className="scroll-mt-20">
         <div id="export" className="flex flex-wrap items-center justify-between gap-3">
@@ -727,6 +729,62 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
       <span className="text-sm">{label}</span>
       {children}
     </div>
+  );
+}
+
+function Analysis() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['settings'], queryFn: api.settings });
+  const [draft, setDraft] = useState<string | null>(null);
+  const saved = q.data?.analysis_start ?? '';
+  const value = draft ?? saved;
+  const m = useMutation({
+    mutationFn: (analysis_start: string | null) => api.patchSettings({ analysis_start }),
+    onSuccess: () => {
+      setDraft(null);
+      void qc.invalidateQueries();
+    },
+  });
+  return (
+    <Section title="Analyse" className="scroll-mt-20">
+      <div id="analyse">
+        <Row label="Date de début d’analyse">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="date"
+              aria-label="Date de début d’analyse"
+              value={value}
+              max={todayParis()}
+              onChange={(e) => setDraft(e.target.value)}
+              className={inputCls}
+            />
+            <button
+              type="button"
+              className={btnCls}
+              disabled={m.isPending || value === saved}
+              onClick={() => m.mutate(value || null)}
+            >
+              Enregistrer
+            </button>
+            {saved && (
+              <button
+                type="button"
+                className={btnCls}
+                disabled={m.isPending}
+                onClick={() => m.mutate(null)}
+              >
+                Retirer
+              </button>
+            )}
+          </div>
+        </Row>
+        <p className="pt-2 text-sm text-ink-3">
+          La période « Tout » part de cette date. Sans date, elle part du premier mouvement. Les
+          données plus anciennes sont conservées.
+        </p>
+        {m.isError && <p className="pt-2 text-sm text-loss">{(m.error as Error).message}</p>}
+      </div>
+    </Section>
   );
 }
 

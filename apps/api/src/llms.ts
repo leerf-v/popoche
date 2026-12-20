@@ -18,7 +18,7 @@ Erreurs : \`{ "error": { "code", "message", "path", "hint" } }\` — le \`hint\`
 - Répartition = valeur / total des actifs du niveau parent ; dettes exclues.
 - Revenus/dépenses = transactions de type revenu/depense sur les comptes courants ; virements internes exclus. Épargné = revenus − dépenses − pour autrui. Taux d'épargne = épargné / revenus. Investi = ma part des virements nets des comptes courants vers épargne et investissement. Pour autrui (for_others) = part d'autrui de mes versements vers un compte partagé − ma part des apports d'autrui + cessions de quote-part.
 - Abonnements : coût annualisé = montant × occurrences/an ; détection : même marchand, montant ±15 %, intervalle régulier, ≥ 3 occurrences (2 en annuel).
-- Périodes : 1J 7J 1M 3M 6M YTD 1A TOUT.
+- Périodes : 1J 7J 1M 3M 6M YTD 1A TOUT (TOUT part de la date de début d'analyse si elle est réglée : GET/PATCH /v1/settings).
 
 ## Lecture
 

@@ -212,6 +212,31 @@ describe('lecture', () => {
     expect(into).toBeCloseTo(out, 2);
   });
 
+  it('date de début d’analyse : borne la période TOUT, sans toucher aux données', async () => {
+    const { call, tokens } = await makeApp();
+    await call('POST', '/v1/ingest', miniBatch());
+    expect((await call('GET', '/v1/settings')).json).toEqual({ analysis_start: null });
+    const before = (await call('GET', '/v1/summary?range=TOUT')).json as J;
+    expect(before.start_date).toBeNull();
+
+    const p = await call('PATCH', '/v1/settings', { analysis_start: '2026-03-01' });
+    expect(p.json).toEqual({ analysis_start: '2026-03-01' });
+    expect(
+      (await call('PATCH', '/v1/settings', { analysis_start: '2026-03-01' }, tokens.read)).status,
+    ).toBe(403);
+    const after = (await call('GET', '/v1/summary?range=TOUT')).json as J;
+    expect(after.start_date).toBe('2026-03-01');
+    expect((after.net as J).amount).toBe((before.net as J).amount);
+    const h = (await call('GET', '/v1/history?range=TOUT')).json as J;
+    expect(((h.points as J[])[0] as J).t).toBe('2026-03-01');
+
+    await call('PATCH', '/v1/settings', { analysis_start: null });
+    expect(((await call('GET', '/v1/summary?range=TOUT')).json as J).start_date).toBeNull();
+    expect((await call('PATCH', '/v1/settings', { analysis_start: '01/03/2026' })).status).toBe(
+      400,
+    );
+  });
+
   it('quote-part datée : ma part partout, « Pour autrui » dans les flux', async () => {
     const { call } = await makeApp();
     const leg = (g: string, account: string, date: string, amount: string) => ({

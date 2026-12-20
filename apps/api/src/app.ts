@@ -16,6 +16,8 @@ import {
   IngestResult,
   Positions,
   RangeEnum,
+  Settings,
+  SettingsPatch,
   SUBSCRIPTION_STATUSES,
   SubscriptionList,
   Summary,
@@ -57,6 +59,7 @@ import { csvToItems } from './ingest/csv';
 import { recomputeSnapshots } from './engine/snapshots';
 import { cancelBatch, ingest } from './ingest/service';
 import { llmsTxt } from './llms';
+import { readSettings, writeSettings } from './settings';
 import { getCashflow, getCashflowTrend, listSubscriptions, listTransactions } from './read/flows';
 import {
   eur,
@@ -590,6 +593,36 @@ export function createApp(deps: Deps): OpenAPIHono<AppEnv> {
         accountList().find((a) => a.id === id)!,
         200,
       );
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: 'get',
+      path: '/v1/settings',
+      tags: ['Réglages'],
+      summary: 'Réglages globaux (date de début d’analyse)',
+      responses: { 200: json(Settings, 'Réglages') },
+    }),
+    (c) => c.json(readSettings(deps.handle.db), 200),
+  );
+  app.openapi(
+    createRoute({
+      method: 'patch',
+      path: '/v1/settings',
+      tags: ['Réglages'],
+      summary: 'Modifier les réglages globaux',
+      description:
+        'analysis_start : la période TOUT part de cette date (null = depuis le premier mouvement). Ne modifie aucune donnée.',
+      request: {
+        body: { content: { 'application/json': { schema: SettingsPatch } }, required: true },
+      },
+      responses: { 200: json(Settings, 'Réglages'), ...errors },
+    }),
+    (c) => {
+      writeSettings(deps.handle.db, c.req.valid('json'));
+      bump(deps);
+      return c.json(readSettings(deps.handle.db), 200);
     },
   );
 

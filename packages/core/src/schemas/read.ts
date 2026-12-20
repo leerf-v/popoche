@@ -9,7 +9,7 @@ import {
   VALUATION_MODES,
 } from '../enums';
 import { RANGES } from '../period';
-import { Ownership } from './ingest';
+import { IsoDateString, Ownership } from './ingest';
 
 /** Montant exposé : chaîne décimale au centime + devise. */
 export const Money = z.object({
@@ -297,6 +297,14 @@ export const AccountPatch = z.object({
   hidden: z.boolean().optional(),
   ownership: Ownership.optional().describe('Remplace toutes les périodes ([] = 100 %).'),
 });
+
+export const Settings = z.object({
+  analysis_start: IsoDateString.nullable().describe(
+    'Date de début d’analyse : la période TOUT part de cette date (null = depuis le premier mouvement).',
+  ),
+});
+export type SettingsT = z.infer<typeof Settings>;
+export const SettingsPatch = Settings.partial();
 
 export const AssetItem = z.object({
   id: z.string(),

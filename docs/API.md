@@ -22,7 +22,7 @@ Base `/v1`. Spécification OpenAPI 3.1 générée depuis les schémas Zod : `GET
 | `GET /v1/accounts` · `/v1/asset-classes` · `/v1/categories` | Référentiels |
 | `GET /v1/export` | Export complet JSON (source de vérité et taxonomies) |
 
-Périodes : `1J` `7J` `1M` `3M` `6M` `YTD` `1A` `TOUT`. La valeur de départ est la clôture du jour de référence (`start_date`) ; `TOUT` part de zéro.
+Périodes : `1J` `7J` `1M` `3M` `6M` `YTD` `1A` `TOUT`. La valeur de départ est la clôture du jour de référence (`start_date`) ; `TOUT` part de zéro, ou de la date de début d'analyse si elle est réglée (`analysis_start`).
 
 ## Écriture
 
@@ -35,6 +35,7 @@ Périodes : `1J` `7J` `1M` `3M` `6M` `YTD` `1A` `TOUT`. La valeur de départ est
 | `PATCH /v1/transactions/{id}` `{ category }` | Recatégorisation (protégée des ré-ingestions) |
 | `PATCH /v1/subscriptions/{id}` `{ status }` | `detecte` · `actif` · `a_arreter` · `arrete` · `ignore` |
 | `PATCH /v1/asset-classes/{key}` · `/v1/categories/{key}` `{ name, color, order }` | Taxonomies |
+| `GET` · `PATCH /v1/settings` `{ analysis_start }` | Date de début d'analyse : borne la période `TOUT` (`null` = depuis le premier mouvement) ; aucune donnée n'est modifiée |
 | `PATCH /v1/accounts/{id}` `{ role, hidden, ownership }` | Rôle, visibilité (un compte masqué sort de tous les agrégats) et quote-part datée (`[]` = 100 %) |
 | `GET/POST /v1/tokens` · `DELETE /v1/tokens/{id}` | Jetons (session uniquement) |
 | `POST /v1/auth/login` `{ password }` · `POST /v1/auth/logout` · `GET /v1/auth/session` | Session de l'interface |
