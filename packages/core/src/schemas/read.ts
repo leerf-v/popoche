@@ -393,3 +393,48 @@ export const IngestResult = z.object({
   errors: z.array(IngestItemError),
 });
 export type IngestResultT = z.infer<typeof IngestResult>;
+
+// ——— Boîte de dépôt, connecteurs, fraîcheur (D82–D85) ———
+
+export const ConnectorItem = z.object({
+  id: z.string().describe('Nom du dossier du connecteur = nom de sa boîte de dépôt.'),
+  source: z.string().describe('`source` des lots produits.'),
+  cadence_days: z.number().int().describe('Fréquence attendue des dépôts, en jours.'),
+  readme: z.string().nullable().describe('Où obtenir le fichier, ce qu’il contient.'),
+  pending: z.array(z.string()).describe('Fichiers déposés en attente de traitement.'),
+  failed: z.array(z.string()).describe('Fichiers refusés (rapport `<fichier>.erreurs.json`).'),
+  error: z.string().nullable().describe('Connecteur invalide : ses fichiers restent en attente.'),
+});
+export type ConnectorItemT = z.infer<typeof ConnectorItem>;
+
+export const InboxResult = z.object({
+  connector: z.string(),
+  file: z.string(),
+  status: z.enum(['ingere', 'refuse']),
+  moved_to: z.string().describe('Chemin relatif à la boîte du connecteur (done/… ou failed/…).'),
+  message: z.string().nullable(),
+  ingest: IngestResult.nullable().describe(
+    'Résultat de l’ingestion (null si le fichier est illisible).',
+  ),
+});
+export type InboxResultT = z.infer<typeof InboxResult>;
+
+export const FreshnessItem = z.object({
+  account_id: z.string(),
+  account: z.string(),
+  institution: z.string().nullable(),
+  source: z.string(),
+  connectors: z.array(z.string()).describe('Connecteurs qui alimentent ce compte (même source).'),
+  last_data_date: z
+    .string()
+    .nullable()
+    .describe('Date de la dernière transaction ou valorisation.'),
+  last_import_at: z.string().nullable().describe('Dernier lot appliqué pour cette source.'),
+  cadence_days: z.number().int().nullable(),
+  status: z
+    .enum(['a_jour', 'a_rafraichir', 'sans_connecteur'])
+    .describe(
+      'a_rafraichir : ni donnée ni import depuis plus de cadence_days ; sans_connecteur : aucune cadence connue.',
+    ),
+});
+export type FreshnessItemT = z.infer<typeof FreshnessItem>;

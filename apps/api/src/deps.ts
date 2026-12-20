@@ -25,6 +25,8 @@ export interface Deps {
   cache: Map<string, { version: number; value: unknown }>;
   passwordHash: string;
   secureCookies: boolean;
+  /** Dossiers des connecteurs et de la boîte de dépôt (D82) ; null = pipeline de fichiers désactivée. */
+  imports: { connectorsDir: string; inboxDir: string } | null;
 }
 
 /** Mémoïse un calcul de lecture pour la version courante des données. */

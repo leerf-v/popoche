@@ -3,7 +3,7 @@ import { createApp } from '../src/app';
 import { createToken, hashPassword } from '../src/auth';
 import { fixedClock, type Deps } from '../src/deps';
 
-export async function makeApp(nowIso = '2026-06-15T10:00:00Z') {
+export async function makeApp(nowIso = '2026-06-15T10:00:00Z', imports: Deps['imports'] = null) {
   const handle = openDb(':memory:');
   const deps: Deps = {
     handle,
@@ -12,6 +12,7 @@ export async function makeApp(nowIso = '2026-06-15T10:00:00Z') {
     cache: new Map(),
     passwordHash: await hashPassword('secret'),
     secureCookies: false,
+    imports,
   };
   const app = createApp(deps);
   const write = createToken(deps, 'test-write', ['read', 'write']).token;

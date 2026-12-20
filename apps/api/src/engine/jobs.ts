@@ -2,6 +2,7 @@ import { and, desc, eq, lt, max, sql } from 'drizzle-orm';
 import { parisDate } from '@popoche/core';
 import { assets, dailySnapshots, fxRates, jobLocks, prices, type Db } from '@popoche/db';
 import { bump, type Deps } from '../deps';
+import { scanInbox } from '../imports/inbox';
 import { runDetection } from './detection';
 import {
   SimulatedFxProvider,
@@ -268,6 +269,12 @@ export function startScheduler(
         if (r && r.prices + r.fx > 0)
           log(`[planificateur] prix simulés : ${r.prices} points, ${r.fx} taux`);
       }
+      // Chaque minute : fichiers déposés dans la boîte (D82).
+      const inbox = await withLock(db, 'inbox', 10 * 60_000, now, () => scanInbox(deps));
+      for (const r of inbox ?? [])
+        log(
+          `[planificateur] dépôt ${r.connector}/${r.file} : ${r.status}${r.message ? ` (${r.message})` : ''}`,
+        );
       const today = deps.clock.today();
       if (today !== lastDay) {
         lastDay = today;

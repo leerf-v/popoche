@@ -1,6 +1,6 @@
 # Ingestion — format normé
 
-Popoche ne se connecte à aucune banque. Un **addon ou un agent externe** transforme n'importe quelle source (export bancaire, API d'un courtier, relevé d'exchange…) vers ce format, puis le pousse à l'API. Tout le reste (valeurs, performances, flux, abonnements) est recalculé à partir de ces données.
+Popoche ne se connecte à aucune banque. Les données entrent par une seule pipeline : on **dépose** le fichier exporté par l'établissement, un **connecteur** le traduit vers ce format, puis Popoche l'**ingère** (voir [Connecteurs](#connecteurs)). Ce format est aussi accessible directement par l'API. Tout le reste (valeurs, performances, flux, abonnements) est recalculé à partir de ces données.
 
 - `POST /v1/ingest` — lot JSON (une ou plusieurs entités).
 - `POST /v1/ingest/csv?entity=<entité>&source=<source>` — même schéma, à plat, une entité par CSV.
@@ -206,3 +206,44 @@ pea,bk,PEA,PEA,investissement,EUR,
 `DELETE /v1/import-batches/{id}` rejoue le journal du lot à l'envers : éléments créés supprimés, éléments modifiés restaurés, puis recalcul. Si un élément créé par ce lot est encore utilisé par un lot plus récent (ex. un compte), l'annulation est refusée (`409 batch_in_use`) : annulez d'abord les lots plus récents.
 
 Le lot reste au journal avec le statut `annule`. Les abonnements **détectés** automatiquement n'appartiennent à aucun lot : une annulation ne les supprime pas (ils passent `arrete` faute de prélèvements). Pour repartir d'une base vierge, voir le README (« Repartir de zéro »).
+
+## Connecteurs
+
+Un connecteur traduit **un type de fichier** d'un établissement (son export officiel) en lot normé. Il s'écrit une fois. Ensuite, chaque fichier déposé est ingéré sans intervention ni IA.
+
+Dossier de données (à côté de la base ; `POPOCHE_CONNECTORS_DIR` et `POPOCHE_INBOX_DIR` pour d'autres emplacements) :
+
+```
+<données>/
+  connectors/<connecteur>/
+    README.md      où obtenir le fichier, ce qu'il contient, comment il est lu
+    connector.ts   le code de lecture
+  inbox/<connecteur>/          déposer ici (copie, POST /v1/inbox/{connecteur}?name=…, ou MCP deposit_file)
+  inbox/<connecteur>/done/     fichiers ingérés (archive brute, horodatée)
+  inbox/<connecteur>/failed/   fichiers refusés + <fichier>.erreurs.json
+```
+
+Contrat de `connector.ts` (aucun import nécessaire) :
+
+```ts
+export default {
+  source: 'banque-alpha', // source des lots ; partageable entre connecteurs d'un même établissement
+  cadence_days: 30, // fréquence attendue des dépôts (fraîcheur)
+  accepts: (name: string) => name.endsWith('.csv'), // optionnel
+  // Fonction pure : ni réseau ni disque. `read` : text, csv, table, json, xlsx, excelDate.
+  parse: (file: Uint8Array, name: string, read: Readers) => ({
+    accounts: [/* … */],
+    transactions: [/* … external_id déterministes, catégorie incluse */],
+  }),
+};
+```
+
+Règles :
+- **Un type de fichier par connecteur** : un établissement qui fournit deux exports a deux connecteurs (même `source` s'ils alimentent les mêmes comptes).
+- **Déterministe** : le même fichier donne toujours le même lot, et ses `external_id` stables rendent un nouveau dépôt idempotent (un relevé qui chevauche le précédent ne crée pas de doublons).
+- **Tout ou rien** : une seule erreur et le fichier est refusé, sans rien écrire. On corrige le connecteur, puis on redépose le fichier.
+- **Aucun nom réel dans le dépôt** : les connecteurs vivent dans le dossier de données, pas dans le code de Popoche. Un connecteur modifié est rechargé sans redémarrage.
+
+Le planificateur traite la boîte chaque minute ; un dépôt par l'API est traité aussitôt et la réponse donne le résultat (`ingere` ou `refuse`, statistiques et erreurs). `GET /v1/connectors` liste les connecteurs, leur README et les fichiers en attente ou refusés.
+
+Fraîcheur : `GET /v1/freshness` donne, par compte visible, la date de la dernière donnée, la date du dernier import de sa source, la cadence et un statut (`a_jour`, `a_rafraichir`, `sans_connecteur`).

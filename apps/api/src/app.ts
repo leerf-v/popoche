@@ -10,9 +10,12 @@ import {
   Cashflow,
   CashflowTrend,
   CategoryItem,
+  ConnectorItem,
+  FreshnessItem,
   History,
   HistoryBreakdown,
   ImportBatchItem,
+  InboxResult,
   IngestPayloadDocumented,
   IngestResult,
   Positions,
@@ -59,6 +62,8 @@ import { ApiFailure, errorBody, sendFailure } from './errors';
 import { csvToItems } from './ingest/csv';
 import { recomputeSnapshots } from './engine/snapshots';
 import { cancelBatch, ingest } from './ingest/service';
+import { getFreshness } from './imports/freshness';
+import { deposit, listConnectors } from './imports/inbox';
 import { llmsTxt } from './llms';
 import { readSettings, writeSettings } from './settings';
 import { getCashflow, getCashflowTrend, listSubscriptions, listTransactions } from './read/flows';
@@ -797,6 +802,68 @@ export function createApp(deps: Deps): OpenAPIHono<AppEnv> {
       },
     }),
     (c) => c.json(cancelBatch(deps, c.req.valid('param').id), 200),
+  );
+
+  // ——— Boîte de dépôt et fraîcheur (D82–D85) ———
+  app.openapi(
+    createRoute({
+      method: 'get',
+      path: '/v1/connectors',
+      tags: ['Ingestion'],
+      summary: 'Connecteurs : où obtenir chaque fichier, dépôts en attente ou refusés',
+      responses: { 200: json(z.array(ConnectorItem), 'Connecteurs') },
+    }),
+    async (c) => c.json(await listConnectors(deps), 200),
+  );
+
+  const inboxQuery = z.object({
+    name: z.string().min(1).openapi({ description: 'Nom du fichier déposé (ex. releve.csv).' }),
+  });
+  app.openAPIRegistry.registerPath({
+    method: 'post',
+    path: '/v1/inbox/{connector}',
+    tags: ['Ingestion'],
+    summary: 'Déposer un fichier exporté : le connecteur l’interprète et l’ingère aussitôt',
+    description:
+      'Corps : le fichier brut (application/octet-stream). Tout ou rien : ingéré → done/, sinon failed/ avec rapport. Même effet que copier le fichier dans inbox/<connecteur>/.',
+    request: {
+      params: z.object({ connector: z.string() }),
+      query: inboxQuery,
+      body: { content: { 'application/octet-stream': { schema: z.string() } } },
+    },
+    responses: { 200: json(InboxResult, 'Résultat du dépôt'), ...errors },
+  });
+  app.post('/v1/inbox/:connector', async (c) => {
+    const q = inboxQuery.safeParse(c.req.query());
+    if (!q.success)
+      throw new ApiFailure(
+        400,
+        'validation_error',
+        'Paramètre name manquant.',
+        'Ex. /v1/inbox/mon-connecteur?name=releve.csv',
+        'name',
+      );
+    const principal = c.get('principal');
+    return c.json(
+      await deposit(
+        deps,
+        c.req.param('connector'),
+        q.data.name,
+        new Uint8Array(await c.req.arrayBuffer()),
+        principal.kind === 'token' ? principal.name : 'interface',
+      ),
+    );
+  });
+
+  app.openapi(
+    createRoute({
+      method: 'get',
+      path: '/v1/freshness',
+      tags: ['Ingestion'],
+      summary: 'Fraîcheur de chaque compte : dernière donnée, dernier import, cadence attendue',
+      responses: { 200: json(z.array(FreshnessItem), 'Comptes visibles') },
+    }),
+    async (c) => c.json(await getFreshness(deps), 200),
   );
 
   // ——— Jetons (session uniquement) ———

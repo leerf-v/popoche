@@ -1,13 +1,16 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeApp, miniBatch } from '../../api/test/helpers';
 import { createMcpServer, httpClient } from '../src/server';
 
 type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- lecture libre des réponses JSON en test
 
-async function setup() {
-  const ctx = await makeApp();
+async function setup(imports: Parameters<typeof makeApp>[1] = null) {
+  const ctx = await makeApp(undefined, imports);
   await ctx.call('POST', '/v1/ingest', miniBatch());
   const fetchImpl = ((input: string | URL | Request, init?: RequestInit) =>
     ctx.app.request(String(input).replace('http://popoche.test', ''), init)) as typeof fetch;
@@ -32,13 +35,16 @@ describe('serveur MCP', () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
+        'deposit_file',
         'get_cashflow',
+        'get_freshness',
         'get_history',
         'get_history_breakdown',
         'get_ingest_schema',
         'get_positions',
         'get_summary',
         'ingest',
+        'list_connectors',
         'list_subscriptions',
         'list_transactions',
       ].sort(),
@@ -103,5 +109,30 @@ describe('serveur MCP', () => {
     });
     expect(r.json.errors[0].code).toBe('reference_not_found');
     expect(r.json.errors[0].hint).toBeTruthy();
+  });
+
+  it('dépose un fichier, puis lit connecteurs et fraîcheur', async () => {
+    const { tool, call } = await setup({
+      connectorsDir: join(__dirname, '../../api/test/fixtures/connectors'),
+      inboxDir: mkdtempSync(join(tmpdir(), 'popoche-mcp-')),
+    });
+    const csv = 'reference;date;libelle;montant;categorie\nr1;2026-06-01;Salaire;2500,00;salaire\n';
+    const r = await tool('deposit_file', {
+      connector: 'banque-alpha',
+      name: 'a.csv',
+      content: csv,
+    });
+    expect(r.json).toMatchObject({ status: 'ingere' });
+    const b64 = await tool('deposit_file', {
+      connector: 'banque-alpha',
+      name: 'b.csv',
+      content_base64: Buffer.from(csv).toString('base64'),
+    });
+    expect(b64.json.ingest.stats.transactions.unchanged).toBe(1);
+    expect((await tool('list_connectors')).json).toEqual(
+      (await call('GET', '/v1/connectors')).json,
+    );
+    const fresh = (await tool('get_freshness')).json as unknown as J[];
+    expect(fresh.find((f) => f.source === 'banque-alpha')!.status).toBe('a_jour');
   });
 });

@@ -6,6 +6,8 @@ import { RANGES, TRANSACTION_TYPES } from '@popoche/core';
 export interface PopocheClient {
   get(path: string): Promise<unknown>;
   post(path: string, body: unknown): Promise<unknown>;
+  /** Envoi d'octets bruts (dépôt de fichier). */
+  upload(path: string, bytes: Uint8Array): Promise<unknown>;
 }
 
 export function httpClient(
@@ -14,13 +16,16 @@ export function httpClient(
   fetchImpl: typeof fetch = fetch,
 ): PopocheClient {
   const call = async (method: string, path: string, body?: unknown) => {
+    const raw = body instanceof Uint8Array;
     const res = await fetchImpl(`${baseUrl.replace(/\/$/, '')}${path}`, {
       method,
       headers: {
         authorization: `Bearer ${token}`,
-        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(body !== undefined
+          ? { 'content-type': raw ? 'application/octet-stream' : 'application/json' }
+          : {}),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
     });
     const json = (await res.json().catch(() => null)) as unknown;
     if (!res.ok) {
@@ -32,7 +37,11 @@ export function httpClient(
     }
     return json;
   };
-  return { get: (p) => call('GET', p), post: (p, b) => call('POST', p, b) };
+  return {
+    get: (p) => call('GET', p),
+    post: (p, b) => call('POST', p, b),
+    upload: (p, b) => call('POST', p, b),
+  };
 }
 
 const qs = (params: Record<string, string | number | undefined>) => {
@@ -157,6 +166,54 @@ export function createMcpServer(api: PopocheClient): McpServer {
       inputSchema: {},
     },
     async () => reply(await api.get('/v1/subscriptions')),
+  );
+
+  server.registerTool(
+    'get_freshness',
+    {
+      title: 'Fraîcheur des données',
+      description:
+        'Par compte : date de la dernière donnée, dernier import, cadence attendue et statut (a_jour, a_rafraichir, sans_connecteur). Sert à rappeler à l’humain quels exports déposer : pour chaque compte a_rafraichir, list_connectors donne le README (où obtenir le fichier).',
+      inputSchema: {},
+    },
+    async () => reply(await api.get('/v1/freshness')),
+  );
+
+  server.registerTool(
+    'list_connectors',
+    {
+      title: 'Connecteurs',
+      description:
+        'Connecteurs disponibles : source, cadence, README (où obtenir le fichier, ce qu’il contient), fichiers en attente ou refusés.',
+      inputSchema: {},
+    },
+    async () => reply(await api.get('/v1/connectors')),
+  );
+
+  server.registerTool(
+    'deposit_file',
+    {
+      title: 'Déposer un fichier exporté',
+      description:
+        'Pipeline d’import : dépose le fichier brut exporté par l’établissement dans la boîte du connecteur. Popoche l’interprète et l’ingère aussitôt (tout ou rien) ; ne pas transformer le fichier. Fournir content (texte, ex. CSV) ou content_base64 (binaire, ex. XLSX).',
+      inputSchema: {
+        connector: z.string().describe('Identifiant du connecteur (list_connectors).'),
+        name: z.string().describe('Nom du fichier, extension comprise (ex. releve.csv).'),
+        content: z.string().optional().describe('Contenu texte du fichier, tel quel.'),
+        content_base64: z.string().optional().describe('Contenu binaire en base64.'),
+      },
+    },
+    async ({ connector, name, content, content_base64 }) => {
+      if ((content === undefined) === (content_base64 === undefined))
+        throw new Error('Fournir exactement un des champs content ou content_base64.');
+      const bytes =
+        content_base64 !== undefined
+          ? new Uint8Array(Buffer.from(content_base64, 'base64'))
+          : new TextEncoder().encode(content);
+      return reply(
+        await api.upload(`/v1/inbox/${encodeURIComponent(connector)}${qs({ name })}`, bytes),
+      );
+    },
   );
 
   server.registerTool(

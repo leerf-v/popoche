@@ -29,6 +29,9 @@ Périodes : `1J` `7J` `1M` `3M` `6M` `YTD` `1A` `TOUT`. La valeur de départ est
 
 | Endpoint | Effet |
 |---|---|
+| `POST /v1/inbox/{connecteur}?name=` | Dépôt d'un fichier exporté (corps brut) : interprété et ingéré aussitôt |
+| `GET /v1/connectors` | Connecteurs, README, dépôts en attente ou refusés |
+| `GET /v1/freshness` | Fraîcheur par compte (dernière donnée, dernier import, cadence, statut) |
 | `POST /v1/ingest?dry_run=&atomic=` | Ingestion d'un lot (voir `docs/INGESTION.md`) |
 | `POST /v1/ingest/csv?entity=&source=` | Ingestion CSV |
 | `GET /v1/ingest/schema` | JSON Schema du lot |

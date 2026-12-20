@@ -1,7 +1,7 @@
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { openDb } from '@popoche/db';
 import { createApp } from './app';
 import { hashPassword } from './auth';
@@ -28,6 +28,13 @@ const deps: Deps = {
   cache: new Map(),
   passwordHash: await hashPassword(password),
   secureCookies: process.env.POPOCHE_SECURE_COOKIES === 'true',
+  // Connecteurs et boîte de dépôt à côté de la base (hors dépôt git, volume en prod).
+  imports: {
+    connectorsDir: resolve(
+      process.env.POPOCHE_CONNECTORS_DIR ?? join(dirname(dbPath), 'connectors'),
+    ),
+    inboxDir: resolve(process.env.POPOCHE_INBOX_DIR ?? join(dirname(dbPath), 'inbox')),
+  },
 };
 
 const app = createApp(deps);

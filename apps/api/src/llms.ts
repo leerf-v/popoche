@@ -36,6 +36,8 @@ Erreurs : \`{ "error": { "code", "message", "path", "hint" } }\` — le \`hint\`
 
 ## Écriture
 
+- Données d'un établissement : déposer le fichier exporté, tel quel — POST /v1/inbox/{connecteur}?name=fichier (corps brut). Popoche l'interprète et l'ingère (tout ou rien). GET /v1/connectors : connecteurs, où obtenir chaque fichier (readme), dépôts en attente ou refusés.
+- GET /v1/freshness — par compte : dernière donnée, dernier import, cadence, statut (a_jour, a_rafraichir, sans_connecteur). Rappeler à l'humain les exports à déposer.
 - POST /v1/ingest?dry_run=true — lot JSON (institutions, accounts, assets, transactions, prices, fx_rates, valuations, subscriptions), idempotent par (source, external_id). Toujours tester en dry_run d'abord.
 - POST /v1/ingest/csv?entity=transactions&source=… — même schéma à plat.
 - GET /v1/ingest/schema — JSON Schema du lot.

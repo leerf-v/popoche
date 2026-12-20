@@ -6,6 +6,34 @@ Logiciel web personnel de suivi de patrimoine et de flux financiers : ce que je 
 
 ![Patrimoine](docs/screenshots/patrimoine-light-1440.png)
 
+## Import des données
+
+Une seule façon d'alimenter Popoche, en trois temps :
+
+```
+1. Déposer       2. Interpréter            3. Ingérer
+fichier exporté → connecteur de la source → API normée → base
+(humain ou agent)  (code, sans IA)          (dry-run, puis écriture)
+```
+
+1. **Déposer** : on exporte le fichier depuis le site de l'établissement et on le pose, tel quel, dans `inbox/<connecteur>/`. Un humain ou un agent peut le faire : copie dans le dossier, `POST /v1/inbox/{connecteur}`, ou outil MCP.
+2. **Interpréter** : Popoche repère le fichier et lui applique le connecteur de cette source, qui le traduit en lot au [format normé](docs/INGESTION.md).
+3. **Ingérer** : tout ou rien. S'il n'y a aucune erreur, le lot est écrit et le fichier archivé dans `done/`. Sinon, rien n'est écrit et le fichier va dans `failed/`, avec son rapport d'erreurs à côté.
+
+Un **connecteur** est un dossier par type de fichier :
+
+```
+connectors/<connecteur>/
+  README.md      où obtenir le fichier, ce qu'il contient, comment il est lu
+  connector.ts   parse(fichier) → lot normé (fonction pure, déterministe)
+```
+
+Il s'écrit une fois, puis chaque nouveau dépôt est ingéré sans intervention. Les connecteurs et la boîte de dépôt vivent à côté de la base (`data/connectors/`, `data/inbox/`, ou le volume `/data` en prod), hors dépôt : ils nomment des établissements réels. Le contrat est décrit dans [`docs/INGESTION.md`](docs/INGESTION.md#connecteurs).
+
+**Fraîcheur** : pour chaque compte, Popoche expose la date de la dernière donnée reçue et la cadence attendue (`GET /v1/freshness`, MCP). Un agent la lit et rappelle quel export déposer. Popoche, lui, n'envoie aucune notification.
+
+Les prix et taux de change publics ont leur propre chemin. Ils ne passent pas par la boîte de dépôt.
+
 ## Démarrer
 
 Prérequis : Node.js 22+, pnpm 9 (`corepack enable`).
@@ -81,10 +109,11 @@ scripts/seed  Données fictives des tests E2E et des captures (jamais vers une v
 docs/         INGESTION.md · API.md · AGENTS.md · screenshots/
 ```
 
-Flux : source externe → agent → `POST /v1/ingest` → mouvements, prix, taux, valorisations (vérité) → `packages/core` → snapshots quotidiens (cache) → API de lecture → UI / MCP.
+Flux : fichier déposé → connecteur → `POST /v1/ingest` → mouvements, prix, taux, valorisations (vérité) → `packages/core` → snapshots quotidiens (cache) → API de lecture → UI / MCP.
 
 ## Agents
 
 - Format d'ingestion : [`docs/INGESTION.md`](docs/INGESTION.md) (JSON et CSV, dry-run, idempotence, annulation).
+- Rôle d'un agent dans l'import : déposer les fichiers et rappeler les comptes à rafraîchir (voir « Import des données »).
 - Guide et configuration MCP prête à copier : [`docs/AGENTS.md`](docs/AGENTS.md).
 - Endpoints : [`docs/API.md`](docs/API.md).

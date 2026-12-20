@@ -57,6 +57,11 @@ Les montants sont des **chaînes** : ne les convertissez pas en flottants pour c
 
 ## Écrire (import)
 
+Pour les données d'un établissement, le rôle de l'agent s'arrête au **dépôt** : poser le fichier exporté dans la boîte du bon connecteur (outil MCP `deposit_file` ou `POST /v1/inbox/{connecteur}`) sans le transformer, puis lire la réponse (`ingere` ou `refuse` avec les erreurs). Popoche interprète et ingère seul ([connecteurs](INGESTION.md#connecteurs)). Pour savoir quoi demander à l'humain, lire la **fraîcheur** (`get_freshness`) et lister les comptes `a_rafraichir` avec l'export attendu (README du connecteur, `list_connectors`).
+
+Envoi direct d'un lot normé (ce qui n'a pas de fichier, ou en attendant les connecteurs) :
+
+
 1. `get_ingest_schema` pour connaître le format exact (ou `docs/INGESTION.md`).
 2. Choisir une `source` stable (ex. `banque-x-export`) et des `external_id` **stables et déterministes** (identifiant de la source, ou hash date + montant + libellé). C'est ce qui garantit l'idempotence.
 3. Envoyer d'abord en **dry-run** ; lire `stats` et `errors[].hint` ; corriger.
