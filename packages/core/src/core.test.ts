@@ -215,6 +215,38 @@ describe('valorisation des lignes', () => {
     expect(perf.variation.toFixed()).toBe('-5');
   });
 
+  it('achat puis revente le même jour : les entrées passent avant les sorties', () => {
+    const txs = [
+      tx({
+        id: 'a',
+        date: '2026-01-01',
+        type: 'vente',
+        assetId: 'ETF',
+        quantity: '-9',
+        amount: '900',
+      }),
+      tx({
+        id: 'b',
+        date: '2026-01-01',
+        type: 'achat',
+        assetId: 'ETF',
+        quantity: '10',
+        amount: '-1000',
+      }),
+    ];
+    const etf = computeAccountSeries({
+      account: { id: 'A', role: 'investissement', currency: 'EUR' },
+      transactions: txs,
+      assets,
+      anchors: [],
+      market: market({ ETF: { '2026-01-01': '100' } }),
+      to: '2026-01-01',
+    }).find((s) => s.assetId === 'ETF')!;
+    const d1 = point(etf, '2026-01-01');
+    expect(d1.quantity.toFixed()).toBe('1');
+    expect(d1.costEur.toFixed()).toBe('100');
+  });
+
   it('quantité reçue sans paiement (prix 0) : pas un apport, le PRU baisse', () => {
     const txs = [
       tx({

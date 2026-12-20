@@ -116,8 +116,15 @@ export function computeAccountSeries(params: {
   to: IsoDate;
 }): PositionSeries[] {
   const { account, assets, market, to } = params;
+  // Dans une journée, les entrées de quantité avant les sorties : un actif reçu puis cédé le même
+  // jour ne passe jamais par un stock négatif (qui remettrait son coût à zéro).
+  const exit = (t: CoreTransaction) => (t.quantity && dec(t.quantity).isNegative() ? 1 : 0);
   const txs = [...params.transactions].sort((a, b) =>
-    a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1,
+    a.date < b.date
+      ? -1
+      : a.date > b.date
+        ? 1
+        : exit(a) - exit(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
   const anchors = [...params.anchors].sort((a, b) => (a.date < b.date ? -1 : 1));
 
