@@ -112,7 +112,9 @@ function Inner({
   const { discreet } = usePrefs();
   const gid = useId().replace(/:/g, '');
   const [hover, setHover] = useState<number | null>(null);
-  const margin = { top: 12, right: 56, bottom: 28, left: 0 };
+  // Étroit (mobile) : le tracé prend toute la largeur, les graduations passent en surimpression.
+  const inset = width < 560;
+  const margin = { top: inset ? 22 : 12, right: inset ? 0 : 56, bottom: 28, left: 0 };
   const innerW = Math.max(0, width - margin.left - margin.right);
   const innerH = Math.max(0, height - margin.top - margin.bottom);
 
@@ -313,9 +315,16 @@ function Inner({
               stroke="var(--chart-grid)"
               strokeWidth={1}
             />
-            <text x={innerW + 10} y={y(t)} dy="0.32em" className="num fill-[var(--text-3)] text-xs">
-              {discreet && unit === 'eur' ? '••' : compact(t, unit)}
-            </text>
+            {!inset && (
+              <text
+                x={innerW + 10}
+                y={y(t)}
+                dy="0.32em"
+                className="num fill-[var(--text-3)] text-xs"
+              >
+                {discreet && unit === 'eur' ? '••' : compact(t, unit)}
+              </text>
+            )}
           </g>
         ))}
 
@@ -417,7 +426,7 @@ function Inner({
         {xTicks.map((t) => (
           <text
             key={t.getTime()}
-            x={x(t)}
+            x={inset ? Math.min(Math.max(x(t), 12), innerW - 12) : x(t)}
             y={innerH + 20}
             textAnchor={x(t) < 32 ? 'start' : x(t) > innerW - 32 ? 'end' : 'middle'}
             className="num fill-[var(--text-3)] text-xs"
@@ -425,6 +434,30 @@ function Inner({
             {xLabel(t)}
           </text>
         ))}
+        {/* Graduations en surimpression (mobile) : petite étiquette sur fond de carte, lisible
+            sur la courbe comme sur les aires. */}
+        {inset &&
+          yTicks.map((t) => {
+            const text = discreet && unit === 'eur' ? '••' : compact(t, unit);
+            const w = text.length * 6.6 + 8;
+            return (
+              <g
+                key={t}
+                pointerEvents="none"
+                transform={`translate(${innerW - 8 - w},${y(t) - 17})`}
+              >
+                <rect width={w} height={15} rx={4} fill="var(--surface)" opacity={0.85} />
+                <text
+                  x={w / 2}
+                  y={11}
+                  textAnchor="middle"
+                  className="num fill-[var(--text-3)] text-xs"
+                >
+                  {text}
+                </text>
+              </g>
+            );
+          })}
         {at && (
           <g pointerEvents="none">
             <line

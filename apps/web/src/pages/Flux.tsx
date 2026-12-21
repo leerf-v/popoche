@@ -89,7 +89,7 @@ export function FluxPage() {
   const month = search.month ?? current;
   const selectedYear = search.year ?? year;
   const set = (p: Partial<typeof search>) =>
-    void navigate({ search: (prev) => ({ ...prev, ...p }), replace: true });
+    void navigate({ search: (prev) => ({ ...prev, ...p }), replace: true, resetScroll: false });
   const query =
     period === 'mois'
       ? { month }

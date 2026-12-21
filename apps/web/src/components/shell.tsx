@@ -166,6 +166,7 @@ export function PeriodPicker({ className }: { className?: string }) {
           to: '.',
           search: (prev: Record<string, unknown>) => ({ ...prev, range: r }),
           replace: true,
+          resetScroll: false,
         })
       }
       options={RANGES.map((r) => ({ value: r, label: r }))}

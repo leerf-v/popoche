@@ -90,7 +90,10 @@ export function PatrimoinePage() {
       <Evolution />
 
       {/* 3. Répartition */}
-      <Allocation cls={cls} onDrill={(k) => void navigate({ search: (p) => ({ ...p, cls: k }) })} />
+      <Allocation
+        cls={cls}
+        onDrill={(k) => void navigate({ search: (p) => ({ ...p, cls: k }), resetScroll: false })}
+      />
     </div>
   );
 }
@@ -145,11 +148,13 @@ function Evolution() {
   const detail = view === 'detail';
   const eur = unit !== 'pct';
   const set = (patch: Record<string, string | undefined>) =>
-    void navigate({ search: (p) => ({ ...p, ...patch }), replace: true });
+    void navigate({ search: (p) => ({ ...p, ...patch }), replace: true, resetScroll: false });
 
   const history = useQuery({
     queryKey: ['history', range, metric],
     queryFn: () => api.history(range, metric),
+    // Garde la courbe affichée pendant le chargement : pas de démontage, pas de saut de hauteur.
+    placeholderData: (prev) => prev,
   });
   // Chargé d'avance : la vue Détail se dessine sans attente sur la courbe existante.
   const breakdown = useQuery({
@@ -214,7 +219,7 @@ function Evolution() {
   const drill = (key: string) => {
     setHighlight(null);
     setActive(null);
-    void navigate({ search: (p) => ({ ...p, cls: key }) });
+    void navigate({ search: (p) => ({ ...p, cls: key }), resetScroll: false });
   };
 
   let body;
@@ -244,7 +249,7 @@ function Evolution() {
               : 'Évolution du patrimoine par classe'
             : `Évolution du patrimoine ${metric === 'net' ? 'net' : 'brut'}`
         }
-        lineKey={`${range}-${metric}`}
+        lineKey={`${history.data.range}-${history.data.metric}`}
         active={active}
         onActive={setActive}
         highlight={highlight}
@@ -263,7 +268,9 @@ function Evolution() {
             <nav aria-label="Niveau affiché" className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => void navigate({ search: (p) => ({ ...p, cls: undefined }) })}
+                onClick={() =>
+                  void navigate({ search: (p) => ({ ...p, cls: undefined }), resetScroll: false })
+                }
                 className="text-ink-3 transition-colors hover:text-ink"
               >
                 Évolution
@@ -317,7 +324,8 @@ function Evolution() {
       </header>
       <div
         className={cx(
-          'transition-opacity duration-150',
+          // Sur mobile, le graphe va d'un bord à l'autre de la carte.
+          '-mx-4 transition-opacity duration-150 sm:mx-0',
           detail && breakdown.isPlaceholderData && 'opacity-60',
         )}
       >

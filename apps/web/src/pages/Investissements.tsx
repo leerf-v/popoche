@@ -99,6 +99,7 @@ export function InvestissementsPage() {
             void navigate({
               search: (p) => ({ ...p, view: v === 'tableau' ? undefined : v }),
               replace: true,
+              resetScroll: false,
             })
           }
           options={[
@@ -131,6 +132,7 @@ export function InvestissementsPage() {
             void navigate({
               search: (p) => ({ ...p, cmp: c === 'variation' ? undefined : c }),
               replace: true,
+              resetScroll: false,
             })
           }
           range={range}
@@ -148,6 +150,7 @@ export function InvestissementsPage() {
                 void navigate({
                   search: (p) => ({ ...p, m: x === 'variation' ? undefined : x }),
                   replace: true,
+                  resetScroll: false,
                 })
               }
               range={range}
