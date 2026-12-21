@@ -210,7 +210,8 @@ function Evolution() {
             points,
             unit: eur ? 'eur' : 'pct',
             withLine: eur && !cls,
-            key: `${range}-${cls ?? 'root'}-${eur ? 'eur' : 'pct'}`,
+            // Sans l'unité : € ↔ % fait glisser les bandes au lieu de les redessiner.
+            key: `${range}-${cls ?? 'root'}`,
           }
         : null,
     [stackReady, series, points, eur, cls, range],

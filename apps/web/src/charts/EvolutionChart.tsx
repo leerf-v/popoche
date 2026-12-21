@@ -142,30 +142,31 @@ function Inner({
       (shownStack?.points ?? []).map((p) => {
         // Empilement dans l'ordre : une valeur négative (découvert) réduit la pile sans la
         // déplacer sous zéro, pour garder des bandes continues.
-        let cum = 0;
-        const src = shownStack!.unit === 'pct' ? p.pcts : p.values;
-        const bands = src.map((s): [number, number] => {
-          const v = toNumber(s);
-          const b: [number, number] = [cum, cum + v];
-          cum += v;
-          return b;
-        });
-        return { date: toDate(p.t), raw: p, bands };
+        const stackUp = (src: string[]) => {
+          let cum = 0;
+          return src.map((s): [number, number] => {
+            const v = toNumber(s);
+            const b: [number, number] = [cum, cum + v];
+            cum += v;
+            return b;
+          });
+        };
+        // Les deux unités sont gardées : le passage € ↔ % fait glisser chaque bande de l'une à l'autre.
+        return { date: toDate(p.t), raw: p, eur: stackUp(p.values), pct: stackUp(p.pcts) };
       }),
     [shownStack],
   );
 
   const showLine = !detail || stack.withLine;
-  const unit: StackUnit = detail ? stack.unit : 'eur';
+  const pctView = detail && stack.unit === 'pct';
 
-  // Domaine cible de l'axe Y, puis glissement animé vers lui.
+  // Domaine cible de l'axe Y en euros, puis glissement animé vers lui (l'axe en % est fixe).
   const target = useMemo((): [number, number] => {
-    if (detail && stack.unit === 'pct') return [0, 100];
     if (detail) {
       let min = 0;
       let max = 0;
       for (const r of rows)
-        for (const [a, b] of r.bands) {
+        for (const [a, b] of r.eur) {
           min = Math.min(min, a, b);
           max = Math.max(max, a, b);
         }
@@ -186,10 +187,11 @@ function Inner({
     return niced(min - pad, max + pad);
   }, [detail, stack, rows, lineData, withContrib, ref]);
   const [y0, y1] = useTween(target) as [number, number];
-  const [lineOpacity = 1, contribOpacity = 1, stackOpacity = 0] = useTween([
+  const [lineOpacity = 1, contribOpacity = 1, stackOpacity = 0, u = 0] = useTween([
     showLine ? 1 : 0,
     detail ? 0 : 1,
     detail ? 1 : 0,
+    pctView ? 1 : 0,
   ]);
 
   const x = useMemo(() => {
@@ -200,7 +202,24 @@ function Inner({
     });
   }, [lineData, rows, innerW]);
   const y = scaleLinear({ domain: [y0, y1], range: [innerH, 0] });
-  const yTicks = unit === 'pct' && Math.abs(y1 - 100) < 0.5 ? [0, 25, 50, 75, 100] : y.ticks(4);
+  const yPct = scaleLinear({ domain: [0, 100], range: [innerH, 0] });
+  /** Bord d'une bande à l'écran : mélange des positions en € et en % (u = part du %). */
+  const edge = (r: (typeof rows)[number], si: number, end: 0 | 1) =>
+    (1 - u) * y(r.eur[si]![end]) + u * yPct(r.pct[si]![end]);
+  const ticks = [
+    ...(u < 0.99
+      ? y.ticks(4).map((t) => ({ key: `e${t}`, at: y(t), unit: 'eur' as StackUnit, t, o: 1 - u }))
+      : []),
+    ...(u > 0.01
+      ? [0, 25, 50, 75, 100].map((t) => ({
+          key: `p${t}`,
+          at: yPct(t),
+          unit: 'pct' as StackUnit,
+          t,
+          o: u,
+        }))
+      : []),
+  ];
   const xTicks = x.ticks(width < 520 ? 3 : 5);
 
   if (lineData.length < 2 && rows.length < 2) return null;
@@ -222,10 +241,10 @@ function Inner({
   };
   const bandAt = (i: number, py: number): string | null => {
     if (!detail) return null;
-    const v = y.invert(py);
+    const v = pctView ? yPct.invert(py) : y.invert(py);
     const r = rows[i]!;
     for (let s = 0; s < stack.series.length; s++) {
-      const [a, b] = r.bands[s]!;
+      const [a, b] = (pctView ? r.pct : r.eur)[s]!;
       if (v >= Math.min(a, b) && v <= Math.max(a, b) && a !== b) return stack.series[s]!.key;
     }
     return null;
@@ -305,24 +324,24 @@ function Inner({
         toOpacity={0}
       />
       <g transform={`translate(${margin.left},${margin.top})`}>
-        {yTicks.map((t) => (
-          <g key={t}>
+        {ticks.map((k) => (
+          <g key={k.key} opacity={k.o}>
             <line
               x1={0}
               x2={innerW}
-              y1={y(t)}
-              y2={y(t)}
+              y1={k.at}
+              y2={k.at}
               stroke="var(--chart-grid)"
               strokeWidth={1}
             />
             {!inset && (
               <text
                 x={innerW + 10}
-                y={y(t)}
+                y={k.at}
                 dy="0.32em"
                 className="num fill-[var(--text-3)] text-xs"
               >
-                {discreet && unit === 'eur' ? '••' : compact(t, unit)}
+                {discreet && k.unit === 'eur' ? '••' : compact(k.t, k.unit)}
               </text>
             )}
           </g>
@@ -346,15 +365,15 @@ function Inner({
                     <Area
                       data={rows}
                       x={(r) => x(r.date)}
-                      y0={(r) => y(r.bands[si]![0])}
-                      y1={(r) => y(r.bands[si]![1])}
+                      y0={(r) => edge(r, si, 0)}
+                      y1={(r) => edge(r, si, 1)}
                       curve={curveMonotoneX}
                       style={{ fill: s.fill }}
                     />
                     <LinePath
                       data={rows}
                       x={(r) => x(r.date)}
-                      y={(r) => y(r.bands[si]![1])}
+                      y={(r) => edge(r, si, 1)}
                       curve={curveMonotoneX}
                       stroke="var(--surface)"
                       strokeOpacity={0.9}
@@ -412,7 +431,7 @@ function Inner({
             <LinePath
               data={lineData}
               x={(d) => x(d.date)}
-              y={(d) => y(d.v)}
+              y={(d) => (1 - u) * y(d.v) + u * yPct(100)}
               stroke="var(--chart-line)"
               strokeWidth={1.75}
               curve={curveMonotoneX}
@@ -437,14 +456,15 @@ function Inner({
         {/* Graduations en surimpression (mobile) : petite étiquette sur fond de carte, lisible
             sur la courbe comme sur les aires. */}
         {inset &&
-          yTicks.map((t) => {
-            const text = discreet && unit === 'eur' ? '••' : compact(t, unit);
+          ticks.map((k) => {
+            const text = discreet && k.unit === 'eur' ? '••' : compact(k.t, k.unit);
             const w = text.length * 6.6 + 8;
             return (
               <g
-                key={t}
+                key={k.key}
                 pointerEvents="none"
-                transform={`translate(${innerW - 8 - w},${y(t) - 17})`}
+                opacity={k.o}
+                transform={`translate(${innerW - 8 - w},${k.at - 17})`}
               >
                 <rect width={w} height={15} rx={4} fill="var(--surface)" opacity={0.85} />
                 <text
