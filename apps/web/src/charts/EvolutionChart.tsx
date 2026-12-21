@@ -16,7 +16,7 @@ import {
   toNumber,
 } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
-import { useProgress, useTween } from '../lib/useTween';
+import { useTween } from '../lib/useTween';
 
 export interface LinePoint {
   t: string;
@@ -51,9 +51,6 @@ export interface StackData {
   /** Change quand la pile doit se redessiner (période, classe, unité). */
   key: string;
 }
-
-const MOVE_MS = 450;
-const DRAW_MS = 700;
 
 function compact(v: number, unit: StackUnit): string {
   if (unit === 'pct') return `${Math.round(v)}\u202F%`;
@@ -186,13 +183,12 @@ function Inner({
     const pad = (max - min || Math.abs(max) || 1) * 0.08;
     return niced(min - pad, max + pad);
   }, [detail, stack, rows, lineData, withContrib, ref]);
-  const [y0, y1] = useTween(target, MOVE_MS) as [number, number];
-  const [lineOpacity = 1, contribOpacity = 1, stackOpacity = 0] = useTween(
-    [showLine ? 1 : 0, detail ? 0 : 1, detail ? 1 : 0],
-    MOVE_MS,
-  );
-  // L'axe glisse d'abord, puis les aires se dessinent.
-  const reveal = useProgress(detail ? stack.key : null, DRAW_MS, MOVE_MS * 0.6);
+  const [y0, y1] = useTween(target) as [number, number];
+  const [lineOpacity = 1, contribOpacity = 1, stackOpacity = 0] = useTween([
+    showLine ? 1 : 0,
+    detail ? 0 : 1,
+    detail ? 1 : 0,
+  ]);
 
   const x = useMemo(() => {
     const dates = lineData.length > 1 ? lineData : rows;
@@ -296,7 +292,7 @@ function Inner({
     >
       <defs>
         <clipPath id={`reveal-${gid}`}>
-          <rect x={-1} y={0} width={reveal * (innerW + 2)} height={innerH} />
+          <rect x={-1} y={0} width={innerW + 2} height={innerH} />
         </clipPath>
       </defs>
       <LinearGradient
@@ -323,39 +319,42 @@ function Inner({
           </g>
         ))}
 
-        {/* Aires empilées (Détail), révélées de gauche à droite. */}
+        {/* Aires empilées (Détail), limitées à la zone de tracé. */}
         {shownStack && stackOpacity > 0.01 && (
           <g clipPath={`url(#reveal-${gid})`} opacity={stackOpacity}>
-            {shownStack.series.map((s, si) => {
-              const dim = detail && highlight !== null && highlight !== s.key;
-              return (
-                <g
-                  key={s.key}
-                  style={{
-                    opacity: dim ? 0.28 : 1,
-                    transition: 'opacity var(--duration-fast) var(--ease)',
-                  }}
-                >
-                  <Area
-                    data={rows}
-                    x={(r) => x(r.date)}
-                    y0={(r) => y(r.bands[si]![0])}
-                    y1={(r) => y(r.bands[si]![1])}
-                    curve={curveMonotoneX}
-                    style={{ fill: s.fill }}
-                  />
-                  <LinePath
-                    data={rows}
-                    x={(r) => x(r.date)}
-                    y={(r) => y(r.bands[si]![1])}
-                    curve={curveMonotoneX}
-                    stroke="var(--surface)"
-                    strokeOpacity={0.9}
-                    strokeWidth={1}
-                  />
-                </g>
-              );
-            })}
+            {/* Même tracé que la courbe : de gauche à droite, mêmes durée et courbe d'accélération. */}
+            <g key={shownStack.key} className="draw-reveal">
+              {shownStack.series.map((s, si) => {
+                const dim = detail && highlight !== null && highlight !== s.key;
+                return (
+                  <g
+                    key={s.key}
+                    style={{
+                      opacity: dim ? 0.28 : 1,
+                      transition: 'opacity var(--duration-fast) var(--ease)',
+                    }}
+                  >
+                    <Area
+                      data={rows}
+                      x={(r) => x(r.date)}
+                      y0={(r) => y(r.bands[si]![0])}
+                      y1={(r) => y(r.bands[si]![1])}
+                      curve={curveMonotoneX}
+                      style={{ fill: s.fill }}
+                    />
+                    <LinePath
+                      data={rows}
+                      x={(r) => x(r.date)}
+                      y={(r) => y(r.bands[si]![1])}
+                      curve={curveMonotoneX}
+                      stroke="var(--surface)"
+                      strokeOpacity={0.9}
+                      strokeWidth={1}
+                    />
+                  </g>
+                );
+              })}
+            </g>
           </g>
         )}
 

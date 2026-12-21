@@ -13,11 +13,11 @@ import { IconChevron } from '../components/icons';
 import { PageHeader, PeriodPicker } from '../components/shell';
 import type { SummaryT } from '@popoche/core';
 import {
-  Delta,
   EmptyState,
   ErrorState,
   Hint,
   Money,
+  Pct,
   Segmented,
   Skeleton,
   Swatch,
@@ -107,8 +107,9 @@ function PeriodChange({ summary, range }: { summary: SummaryT; range: string }) 
       <p className="text-xl font-semibold tracking-[-0.02em]">
         <Money value={r.total} decimals={0} signed colored />
       </p>
-      <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem] text-ink-3 sm:justify-end">
+      <div className="mt-2 inline-grid grid-cols-[auto_auto_auto] items-baseline gap-x-3 gap-y-0.5 text-[0.8125rem] text-ink-3">
         <Hint
+          className="col-span-3 grid grid-cols-subgrid"
           tip={
             <>
               Argent entré moins argent sorti : revenus − dépenses, apports − retraits. Les
@@ -116,9 +117,12 @@ function PeriodChange({ summary, range }: { summary: SummaryT; range: string }) 
             </>
           }
         >
-          Épargne <Money value={r.parts[0]!} decimals={0} signed className="text-ink-2" />
+          <span className="text-left">Épargne</span>
+          <span />
+          <Money value={r.parts[0]!} decimals={0} signed className="text-right text-ink-2" />
         </Hint>
         <Hint
+          className="col-span-3 grid grid-cols-subgrid"
           tip={
             <>
               Ce que vos avoirs ont rapporté : cours, intérêts, dividendes, moins les frais. Le %
@@ -126,15 +130,11 @@ function PeriodChange({ summary, range }: { summary: SummaryT; range: string }) 
             </>
           }
         >
-          Rendement{' '}
-          <Delta
-            amount={r.parts[1]!}
-            pct={summary.variation_pct}
-            decimals={0}
-            className="gap-1.5"
-          />
+          <span className="text-left">Rendement</span>
+          <Pct value={summary.variation_pct} colored className="text-right text-[0.92em]" />
+          <Money value={r.parts[1]!} decimals={0} signed colored className="text-right" />
         </Hint>
-      </p>
+      </div>
     </div>
   );
 }

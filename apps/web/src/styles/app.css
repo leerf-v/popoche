@@ -28,6 +28,8 @@
 
 @layer base {
   html {
+    /* Réserve la place de la barre de défilement : rien ne se décale quand la page s'allonge. */
+    scrollbar-gutter: stable;
     font-family: var(--font-sans);
     font-feature-settings: 'cv11', 'ss01', 'tnum';
     font-variant-numeric: tabular-nums;
@@ -83,6 +85,10 @@
     stroke-dasharray: 1;
     animation: draw-line var(--duration-slow) var(--ease) both;
   }
+  /* Même tracé pour une surface (aires empilées) : dévoilée de gauche à droite. */
+  .draw-reveal {
+    animation: draw-reveal var(--duration-slow) var(--ease) both;
+  }
 }
 
 @keyframes shimmer {
@@ -94,6 +100,14 @@
   from {
     opacity: 0;
     transform: translateY(2px);
+  }
+}
+@keyframes draw-reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
   }
 }
 @keyframes draw-line {
@@ -109,7 +123,8 @@
     animation: none;
   }
   .fade-in,
-  .draw-line {
+  .draw-line,
+  .draw-reveal {
     animation: none;
   }
 }
