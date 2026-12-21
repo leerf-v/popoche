@@ -6,6 +6,7 @@ import { RANGES, TRANSACTION_TYPES } from '@popoche/core';
 export interface PopocheClient {
   get(path: string): Promise<unknown>;
   post(path: string, body: unknown): Promise<unknown>;
+  patch(path: string, body: unknown): Promise<unknown>;
   /** Envoi d'octets bruts (dépôt de fichier). */
   upload(path: string, bytes: Uint8Array): Promise<unknown>;
 }
@@ -40,6 +41,7 @@ export function httpClient(
   return {
     get: (p) => call('GET', p),
     post: (p, b) => call('POST', p, b),
+    patch: (p, b) => call('PATCH', p, b),
     upload: (p, b) => call('POST', p, b),
   };
 }
@@ -123,7 +125,7 @@ export function createMcpServer(api: PopocheClient): McpServer {
   server.registerTool(
     'get_cashflow',
     {
-      title: 'Flux du mois',
+      title: 'Flux d’un mois ou d’une période',
       description:
         'Revenus et dépenses (transactions de type revenu / dépense sur les comptes courants, virements internes exclus), épargné = revenus − dépenses, taux d’épargne = épargné / revenus, investi = virements nets vers épargne et investissement, Sankey (sources → revenus du mois → destinations).',
       inputSchema: {
@@ -131,10 +133,22 @@ export function createMcpServer(api: PopocheClient): McpServer {
           .string()
           .regex(/^\d{4}-\d{2}$/)
           .optional()
-          .describe('Mois AAAA-MM (défaut : mois en cours).'),
+          .describe('Mois AAAA-MM (défaut : mois en cours ; avec months : dernier mois complet).'),
+        months: z
+          .number()
+          .int()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe('Moyenne mensuelle des N mois finissant à month (ex. 3, 12).'),
+        year: z
+          .string()
+          .regex(/^\d{4}$/)
+          .optional()
+          .describe('Moyenne mensuelle de l’année civile AAAA.'),
       },
     },
-    async ({ month }) => reply(await api.get(`/v1/cashflow${qs({ month })}`)),
+    async (args) => reply(await api.get(`/v1/cashflow${qs(args)}`)),
   );
 
   server.registerTool(
@@ -155,6 +169,88 @@ export function createMcpServer(api: PopocheClient): McpServer {
       },
     },
     async (args) => reply(await api.get(`/v1/transactions${qs(args)}`)),
+  );
+
+  server.registerTool(
+    'list_unclassified',
+    {
+      title: 'Dépenses non reconnues (catégorie Autre)',
+      description:
+        'Dépenses des comptes courants restées en catégorie « Autre », regroupées par libellé (key = motif proposé, nombre, total). Pour un agent : améliorer le classement en créant des règles (create_rule). L’humain n’a jamais à classer.',
+      inputSchema: {
+        from: z.string().optional().describe('Date de début AAAA-MM-JJ.'),
+        to: z.string().optional().describe('Date de fin AAAA-MM-JJ.'),
+      },
+    },
+    async (args) => reply(await api.get(`/v1/unclassified${qs(args)}`)),
+  );
+
+  server.registerTool(
+    'list_rules',
+    {
+      title: 'Règles de classement',
+      description:
+        'Règles essayées dans l’ordre sur le libellé de chaque dépense et revenu : la première qui correspond impose sa catégorie et/ou son marchand (regroupe un abonnement). matches = lignes classées par la règle.',
+      inputSchema: {},
+    },
+    async () => reply(await api.get('/v1/rules')),
+  );
+
+  server.registerTool(
+    'create_rule',
+    {
+      title: 'Créer une règle de classement',
+      description:
+        'Appliquée aussitôt à tout l’historique et aux imports suivants. Proposez-la d’abord à l’humain. pattern : texte cherché dans le libellé (sans casse ni accents), ou regex si is_regex. Une règle de catégorie de dépense ne s’applique qu’aux dépenses (idem revenus).',
+      inputSchema: {
+        pattern: z.string().min(1),
+        is_regex: z.boolean().optional(),
+        category: z.string().optional().describe('Clé de catégorie (GET /v1/categories).'),
+        merchant: z.string().optional().describe('Nom de marchand imposé (ex. un abonnement).'),
+        position: z
+          .number()
+          .int()
+          .optional()
+          .describe('Rang (0 = en premier ; défaut : en dernier).'),
+      },
+    },
+    async (args) => reply(await api.post('/v1/rules', args)),
+  );
+
+  server.registerTool(
+    'create_charge',
+    {
+      title: 'Déclarer une charge récurrente',
+      description:
+        'Loyer, assurance, crédit… : la règle (libellé contient pattern, ou regex) relie la dépense réelle à la charge logique (name, category, frequency). Popoche rapproche aussitôt chaque échéance (payée, montant différent, manquante) ; expected_amount est indicatif, les montants restent ceux des relevés. Proposez-la d’abord à l’humain.',
+      inputSchema: {
+        name: z.string().min(1),
+        pattern: z.string().min(1),
+        is_regex: z.boolean().optional(),
+        category: z.string().optional().describe('Clé de catégorie (ex. loyer).'),
+        frequency: z.enum(['hebdomadaire', 'mensuel', 'trimestriel', 'annuel']).optional(),
+        expected_amount: z.string().optional().describe('Montant attendu, ex. "960".'),
+      },
+    },
+    async (args) => reply(await api.post('/v1/subscriptions', args)),
+  );
+
+  server.registerTool(
+    'update_charge',
+    {
+      title: 'Nommer ou classer une charge récurrente',
+      description:
+        'Donne à une charge (list_subscriptions) un nom lisible et une catégorie, par exemple au moment de l’import : par défaut, son nom est le libellé bancaire nettoyé. Peut aussi fixer sa récurrence, son jour d’échéance ou son montant attendu (indicatif). Les montants des paiements ne sont jamais modifiés.',
+      inputSchema: {
+        id: z.string().describe('Identifiant de la charge (list_subscriptions).'),
+        name: z.string().optional(),
+        category: z.string().optional().describe('Clé de catégorie (GET /v1/categories).'),
+        frequency: z.enum(['hebdomadaire', 'mensuel', 'trimestriel', 'annuel']).optional(),
+        due_day: z.number().int().optional(),
+        expected_amount: z.string().optional(),
+      },
+    },
+    async ({ id, ...patch }) => reply(await api.patch(`/v1/subscriptions/${id}`, patch)),
   );
 
   server.registerTool(

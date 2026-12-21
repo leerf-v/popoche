@@ -54,9 +54,12 @@ export const fluxRoute = createRoute({
       .regex(/^\d{4}-\d{2}$/)
       .optional()
       .catch(undefined),
-    q: z.string().optional().catch(undefined),
-    cat: z.string().optional().catch(undefined),
-    acct: z.string().optional().catch(undefined),
+    period: z.enum(['3m', '12m', 'annee']).optional().catch(undefined),
+    year: z
+      .string()
+      .regex(/^\d{4}$/)
+      .optional()
+      .catch(undefined),
   }),
   component: FluxPage,
 });

@@ -69,7 +69,8 @@ Envoi direct d'un lot normé (ce qui n'a pas de fichier, ou en attendant les con
 5. En cas d'erreur de fond, annuler le lot (`DELETE /v1/import-batches/{id}`) plutôt que de bricoler des corrections.
 
 Bonnes pratiques :
-- Fournir la **catégorie** avec chaque dépense et revenu (Popoche ne catégorise pas automatiquement) ; sinon `a_classer`.
+- Fournir la **catégorie** avec chaque dépense et revenu si la source la donne ; sinon `a_classer` (affichée « Autre »). Améliorer le classement est le travail de l'agent, jamais de l'humain : lire `GET /v1/unclassified`, puis créer des règles (`POST /v1/rules`) plutôt que de reclasser des lignes une à une.
+- Charges récurrentes (D90–D94) : Popoche les repère et les active seul ; leur nom par défaut est le libellé bancaire nettoyé, sans table de noms. À l'import, l'agent peut les nommer et les classer (`update_charge`, ou `PATCH /v1/subscriptions/{id}` `{ name, category }`), et en déclarer d'autres (`create_charge`). Ne jamais modifier un montant.
 - Virement interne : deux jambes avec le même `transfer_group` ; une jambe vers un autre établissement se déclare sans `transfer_group`, Popoche l'apparie (D86).
 - Décimaux en chaînes, signes conformes au tableau de `docs/INGESTION.md`.
 - Pour un compte sans détail de transactions (PEE, immobilier), pousser des `valuations` régulières.

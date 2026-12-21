@@ -35,6 +35,8 @@ describe('serveur MCP', () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
+        'create_charge',
+        'create_rule',
         'deposit_file',
         'get_cashflow',
         'get_freshness',
@@ -45,8 +47,11 @@ describe('serveur MCP', () => {
         'get_summary',
         'ingest',
         'list_connectors',
+        'list_rules',
         'list_subscriptions',
         'list_transactions',
+        'list_unclassified',
+        'update_charge',
       ].sort(),
     );
     expect(tools.find((t) => t.name === 'get_positions')!.description).toContain('PRU');

@@ -516,15 +516,53 @@ describe('flux, épargne, Sankey', () => {
     expect(into.toFixed()).toBe(out.toFixed());
   });
 
-  it('mois où les dépenses dépassent les revenus : « Puisé dans l’épargne »', () => {
+  it('à gauche, seulement l’argent venu de l’extérieur ; le manque est un déficit (D89)', () => {
     const cf = computeCashflow(
-      [t('revenu', '2000', 'salaire'), t('depense', '-2600', 'voyages')],
+      [
+        t('revenu', '2000', 'salaire'),
+        t('depense', '-2600', 'voyages'),
+        // retrait du livret vers le compte courant : jamais un revenu
+        t('virement_interne', '600', null, 'epargne'),
+      ],
       labels,
     );
+    expect(cf.income.toFixed()).toBe('2000');
     expect(cf.saved.toFixed()).toBe('-600');
     expect(cf.savingsRate!.toFixed()).toBe('-0.3');
-    expect(cf.nodes.find((n) => n.id === 'drawn')!.value.toFixed()).toBe('600');
+    expect(cf.nodes.find((n) => n.id === 'drawn')).toBeUndefined();
+    expect(cf.nodes.find((n) => n.id === 'deficit')!.value.toFixed()).toBe('600');
+    expect(cf.nodes.find((n) => n.id === 'center')!.value.toFixed()).toBe('2000');
     expect(cf.nodes.find((n) => n.id === 'stay')).toBeUndefined();
+  });
+
+  it('réallocation entre livrets : seul le net placé sort, pas de faux déficit', () => {
+    const cf = computeCashflow(
+      [
+        t('revenu', '2000', 'salaire'),
+        t('depense', '-1500', 'voyages'),
+        { ...t('virement_interne', '-800', null, 'epargne'), counterpartAccountId: 'ldd' },
+        { ...t('virement_interne', '600', null, 'epargne'), counterpartAccountId: 'lep' },
+      ],
+      labels,
+    );
+    expect(cf.invested.toFixed()).toBe('200');
+    expect(cf.nodes.find((n) => n.id === 'acct:ldd')!.value.toFixed()).toBe('200');
+    expect(cf.nodes.find((n) => n.id === 'deficit')).toBeUndefined();
+    expect(cf.nodes.find((n) => n.id === 'stay')!.value.toFixed()).toBe('300');
+  });
+
+  it('un retrait d’épargne non dépensé ne gonfle ni les revenus ni le reste', () => {
+    const cf = computeCashflow(
+      [
+        t('revenu', '2000', 'salaire'),
+        t('depense', '-1000', 'voyages'),
+        t('virement_interne', '500', null, 'epargne'),
+      ],
+      labels,
+    );
+    expect(cf.nodes.find((n) => n.id === 'center')!.value.toFixed()).toBe('2000');
+    expect(cf.nodes.find((n) => n.id === 'stay')!.value.toFixed()).toBe('1000');
+    expect(cf.nodes.find((n) => n.id === 'deficit')).toBeUndefined();
   });
 
   it('compte partagé : « Pour autrui » = part d’autrui de mes versements, net des apports d’autrui', () => {

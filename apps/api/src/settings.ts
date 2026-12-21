@@ -5,8 +5,14 @@ import type { Db } from '@popoche/db';
 
 /** Réglages globaux, avec leurs valeurs par défaut. */
 export function readSettings(db: Db): SettingsT {
-  const row = db.select().from(settings).where(eq(settings.key, 'analysis_start')).get();
-  return { analysis_start: row ? (JSON.parse(row.value) as IsoDate | null) : null };
+  const get = <T>(key: keyof SettingsT, fallback: T): T => {
+    const row = db.select().from(settings).where(eq(settings.key, key)).get();
+    return row ? (JSON.parse(row.value) as T) : fallback;
+  };
+  return {
+    analysis_start: get<IsoDate | null>('analysis_start', null),
+    hidden_categories: get<string[]>('hidden_categories', []),
+  };
 }
 
 export function writeSettings(db: Db, patch: Partial<SettingsT>): void {

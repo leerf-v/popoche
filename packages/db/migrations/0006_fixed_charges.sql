@@ -1,0 +1,1 @@
+ALTER TABLE `subscriptions` ADD `fixed_amount` text;

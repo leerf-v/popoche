@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { CashflowT, SubscriptionListT, SummaryT, TransactionListT } from '@popoche/core';
+import type { CashflowT, RuleItemT, SubscriptionListT, SummaryT } from '@popoche/core';
 import { formatMoney, formatPct } from '../apps/web/src/lib/format';
 
 async function api<T>(page: Page, path: string): Promise<T> {
@@ -66,7 +66,7 @@ test('Investissements : tableau trié, infobulles, vue Comparer', async ({ page 
   ).toBeVisible();
 });
 
-test('Flux : indicateurs = API, Sankey, recatégorisation', async ({ page }) => {
+test('Flux : indicateurs = API, Sankey, aucune transaction affichée', async ({ page }) => {
   const prev = new Date();
   prev.setMonth(prev.getMonth() - 1);
   const month = prev.toISOString().slice(0, 7);
@@ -77,49 +77,60 @@ test('Flux : indicateurs = API, Sankey, recatégorisation', async ({ page }) => 
   await expect(kpis).toContainText(formatMoney(cf.expenses.amount, { decimals: 0 }));
   await expect(kpis).toContainText(formatPct(cf.savings_rate_pct, { signed: false }));
   await expect(page.getByRole('img', { name: /Sankey des flux/ })).toBeVisible();
-
-  const list = await api<TransactionListT>(
-    page,
-    `/v1/transactions?type=depense&from=${month}-01&to=${month}-28&limit=1`,
-  );
-  const tx = list.items[0]!;
-  const target = tx.category?.key === 'divers' ? 'cadeaux_dons' : 'divers';
-  const row = page
-    .getByRole('listitem')
-    .filter({ hasText: tx.merchant ?? tx.label ?? '' })
-    .first();
-  await row.getByRole('combobox').selectOption(target);
+  await expect(page.getByText('À classer')).toHaveCount(0);
+  await expect(page.getByText('D’où vient l’argent')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Catégories/ }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Logement' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Catégories · 1 masquée' })).toBeVisible();
   await expect
     .poll(
       async () =>
-        (
-          await api<TransactionListT>(
-            page,
-            `/v1/transactions?q=${encodeURIComponent(tx.merchant ?? '')}&from=${tx.date}&to=${tx.date}`,
-          )
-        ).items.find((t) => t.id === tx.id)?.category?.key,
+        (await api<{ hidden_categories: string[] }>(page, '/v1/settings')).hidden_categories,
     )
-    .toBe(target);
+    .toEqual(['logement']);
+  await expect(kpis).toContainText(formatMoney(cf.expenses.amount, { decimals: 0 }));
+  await page.getByRole('radio', { name: '12 mois' }).click();
+  await expect(page).toHaveURL(/period=12m/);
+  await expect(page.getByText(/Moyenne mensuelle/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Transactions' })).toHaveCount(0);
 });
 
-test('Abonnements : « À arrêter » mis en évidence et persistant', async ({ page }) => {
+test('Réglages : une règle reclasse l’historique', async ({ page }) => {
+  await page.goto('/reglages?range=1A');
+  const section = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Règles de classement' }) });
+  await section.getByRole('textbox').first().fill('Netflix');
+  await section.getByRole('combobox', { name: 'Catégorie' }).selectOption('loisirs_culture');
+  await section.getByRole('button', { name: 'Ajouter la règle' }).click();
+  await expect(section.getByRole('listitem').filter({ hasText: 'Netflix' })).toBeVisible();
+  await expect
+    .poll(async () => (await api<RuleItemT[]>(page, '/v1/rules'))[0]?.matches ?? 0)
+    .toBeGreaterThan(0);
+});
+
+test('Charges : fenêtre Modifier, aperçu des paiements, mois type', async ({ page }) => {
   await page.goto('/abonnements?range=1A');
+  await expect(page.getByRole('heading', { name: 'Mois type' })).toBeVisible();
   const data = await api<SubscriptionListT>(page, '/v1/subscriptions');
-  await expect(page.getByRole('region', { name: 'Totaux' })).toContainText(
-    formatMoney(data.totals.monthly.amount, { decimals: 0 }),
-  );
   const sub = data.items.find((i) => i.status === 'actif')!;
-  const row = page
-    .getByRole('listitem')
-    .filter({ hasText: sub.name })
-    .filter({ has: page.getByRole('button', { name: /^(À arrêter|Garder)$/ }) });
-  await row.getByRole('button', { name: 'À arrêter' }).click();
-  await expect(row.getByRole('button', { name: 'Garder' })).toBeVisible();
-  await expect(row.getByText('À arrêter', { exact: true })).toBeVisible();
-  await page.reload();
-  await expect(row.getByRole('button', { name: 'Garder' })).toBeVisible();
-  await row.getByRole('button', { name: 'Garder' }).click();
-  await expect(row.getByRole('button', { name: 'À arrêter' })).toBeVisible();
+  await page.getByRole('button', { name: `Modifier ${sub.name}` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Modifier la charge' });
+  await expect(dialog.getByText('Paiements reconnus')).toBeVisible();
+  await dialog.getByRole('textbox', { name: /Le libellé contient/ }).fill(sub.merchant);
+  await expect(dialog.getByLabel('Aperçu des paiements reconnus')).toContainText(
+    /paiements? trouvés?/,
+  );
+  await dialog.getByRole('textbox', { name: /Montant attendu/ }).fill('9.99');
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const d = await api<SubscriptionListT>(page, '/v1/subscriptions');
+      return d.items.find((i) => i.id === sub.id)?.expected_amount;
+    })
+    .toBe('9.99');
 });
 
 test('Réglages : jeton créé une seule fois puis révoqué', async ({ page }) => {

@@ -10,5 +10,7 @@ export * from './cashflow';
 export * from './subscriptions';
 export * from './series';
 export * from './transfers';
+export * from './rules';
+export * from './charges';
 export * from './schemas/ingest';
 export * from './schemas/read';

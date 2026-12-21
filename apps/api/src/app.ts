@@ -20,9 +20,14 @@ import {
   IngestResult,
   Positions,
   RangeEnum,
+  RuleInput,
+  RuleItem,
+  RulePatch,
+  Unclassified,
   Settings,
   SettingsPatch,
   SUBSCRIPTION_STATUSES,
+  FREQUENCIES,
   SubscriptionList,
   Summary,
   TaxonomyItem,
@@ -34,6 +39,7 @@ import {
   TransactionList,
   TRANSACTION_TYPES,
   ZERO,
+  addMonthsToMonth,
   parseOwnership,
   pct,
   shareAt,
@@ -61,6 +67,8 @@ import { bump, type Deps } from './deps';
 import { ApiFailure, errorBody, sendFailure } from './errors';
 import { csvToItems } from './ingest/csv';
 import { recomputeSnapshots } from './engine/snapshots';
+import { createRule, deleteRule, getUnclassified, listRules, updateRule } from './engine/rules';
+import { createCharge, deleteCharge, previewMatch, updateCharge } from './engine/charges';
 import { cancelBatch, ingest } from './ingest/service';
 import { getFreshness } from './imports/freshness';
 import { deposit, listConnectors } from './imports/inbox';
@@ -277,12 +285,37 @@ export function createApp(deps: Deps): OpenAPIHono<AppEnv> {
       method: 'get',
       path: '/v1/cashflow',
       tags: ['Lecture'],
-      summary: 'Flux d’un mois : revenus, dépenses, épargné, investi, Sankey',
-      request: { query: z.object({ month: Month.optional() }) },
-      responses: { 200: json(Cashflow, 'Flux du mois'), ...errors },
+      summary:
+        'Flux d’un mois ou moyenne mensuelle d’une période : revenus, dépenses, épargné, investi, Sankey',
+      description:
+        'month seul : ce mois (défaut : mois en cours). months=N : moyenne mensuelle des N mois finissant à month (défaut : dernier mois complet). year=AAAA : moyenne de l’année civile (mois écoulés et complets pour l’année en cours). Taux calculés sur le total de la période.',
+      request: {
+        query: z.object({
+          month: Month.optional(),
+          months: z.coerce.number().int().min(1).max(120).optional(),
+          year: z
+            .string()
+            .regex(/^\d{4}$/, { message: 'Année attendue : AAAA.' })
+            .optional(),
+        }),
+      },
+      responses: { 200: json(Cashflow, 'Flux'), ...errors },
     }),
-    (c) =>
-      c.json(getCashflow(deps, c.req.valid('query').month ?? deps.clock.today().slice(0, 7)), 200),
+    (c) => {
+      const q = c.req.valid('query');
+      const current = deps.clock.today().slice(0, 7);
+      const lastFull = addMonthsToMonth(current, -1);
+      if (q.year) {
+        const end = q.year === current.slice(0, 4) ? lastFull : `${q.year}-12`;
+        const start = `${q.year}-01`;
+        return c.json(getCashflow(deps, end < start ? current : end, start), 200);
+      }
+      if (q.months) {
+        const end = q.month ?? lastFull;
+        return c.json(getCashflow(deps, end, addMonthsToMonth(end, 1 - q.months)), 200);
+      }
+      return c.json(getCashflow(deps, q.month ?? current), 200);
+    },
   );
 
   app.openapi(
@@ -387,40 +420,167 @@ export function createApp(deps: Deps): OpenAPIHono<AppEnv> {
     (c) => c.json(listSubscriptions(deps), 200),
   );
 
+  const Amount = z.string().regex(/^\d+(\.\d{1,2})?$/, { message: 'Montant attendu, ex. "960".' });
+  const Match = z.object({
+    pattern: z
+      .string()
+      .min(1)
+      .describe('Le libellé contient ce texte (sans casse ni accents), ou regex.'),
+    is_regex: z.boolean().default(false),
+    amount_min: Amount.nullable().default(null).describe('Montant minimal (valeur absolue).'),
+    amount_max: Amount.nullable().default(null).describe('Montant maximal (valeur absolue).'),
+    account_id: z
+      .string()
+      .nullable()
+      .default(null)
+      .describe('Seulement les paiements de ce compte.'),
+  });
+  const ChargeBody = z.object({
+    name: z.string().min(1),
+    category: z.string().nullable().optional(),
+    frequency: z.enum(FREQUENCIES).optional(),
+    due_day: z
+      .number()
+      .int()
+      .nullable()
+      .optional()
+      .describe('Jour d’échéance (1–31 ; hebdomadaire : 1 = lundi) ; null = déduit des paiements.'),
+    due_month: z
+      .number()
+      .int()
+      .nullable()
+      .optional()
+      .describe('Mois d’échéance (annuel, trimestriel).'),
+    expected_amount: Amount.nullable().optional().describe('Montant attendu, indicatif (D90).'),
+    split: z
+      .boolean()
+      .optional()
+      .describe('Paiement en plusieurs fois : les paiements d’une échéance s’additionnent.'),
+    ended_on: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional()
+      .describe('Charge terminée à cette date (null = active).'),
+  });
+
+  app.openapi(
+    createRoute({
+      method: 'post',
+      path: '/v1/subscriptions',
+      tags: ['Écriture'],
+      summary: 'Déclarer une charge récurrente (dépense logique + règle de reconnaissance)',
+      description:
+        'La règle relie la dépense réelle (libellé, et en option compte et plage de montant) à la charge. Chaque paiement est rattaché à l’échéance théorique la plus proche (D91). Les montants restent ceux des relevés.',
+      request: {
+        body: {
+          content: { 'application/json': { schema: ChargeBody.merge(Match) } },
+          required: true,
+        },
+      },
+      responses: { 201: json(z.object({ id: z.string() }), 'Charge créée'), ...errors },
+    }),
+    (c) => c.json(createCharge(deps, c.req.valid('json')), 201),
+  );
+
   app.openapi(
     createRoute({
       method: 'patch',
       path: '/v1/subscriptions/{id}',
       tags: ['Écriture'],
-      summary: 'Changer le statut d’un abonnement (confirmer, ignorer, à arrêter, arrêté)',
+      summary: 'Modifier une charge récurrente : champs, échéance, fin, règle de reconnaissance',
       request: {
         params: z.object({ id: z.string() }),
         body: {
           content: {
-            'application/json': { schema: z.object({ status: z.enum(SUBSCRIPTION_STATUSES) }) },
+            'application/json': {
+              schema: ChargeBody.partial().extend({
+                status: z.enum(SUBSCRIPTION_STATUSES).optional(),
+                match: Match.nullable().optional(),
+              }),
+            },
           },
           required: true,
         },
       },
+      responses: { 200: json(z.object({ id: z.string() }), 'Mise à jour'), ...errors },
+    }),
+    (c) => {
+      const { id } = c.req.valid('param');
+      updateCharge(deps, id, c.req.valid('json'));
+      return c.json({ id }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: 'delete',
+      path: '/v1/subscriptions/{id}',
+      tags: ['Écriture'],
+      summary: 'Supprimer une charge (et sa règle) ; une charge détectée est ignorée',
+      request: { params: z.object({ id: z.string() }) },
+      responses: { 200: json(z.object({ deleted: z.boolean() }), 'Supprimée'), ...errors },
+    }),
+    (c) => {
+      deleteCharge(deps, c.req.valid('param').id);
+      return c.json({ deleted: true }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: 'get',
+      path: '/v1/rules/preview',
+      tags: ['Lecture'],
+      summary: 'Aperçu d’une règle : paiements reconnus, et ceux déjà rattachés à une autre charge',
+      request: {
+        query: z.object({
+          pattern: z.string().min(1),
+          is_regex: boolParam,
+          amount_min: Amount.optional(),
+          amount_max: Amount.optional(),
+          account_id: z.string().optional(),
+          merchant: z
+            .string()
+            .optional()
+            .describe('Charge en cours de modification (exclue des « autres »).'),
+        }),
+      },
       responses: {
         200: json(
-          z.object({ id: z.string(), status: z.enum(SUBSCRIPTION_STATUSES) }),
-          'Statut mis à jour',
+          z.object({
+            count: z.number().int(),
+            recent: z.array(
+              z.object({
+                date: z.string(),
+                amount: z.string(),
+                label: z.string(),
+                account: z.string(),
+              }),
+            ),
+            other_charges: z.array(z.object({ name: z.string(), count: z.number().int() })),
+          }),
+          'Aperçu',
         ),
         ...errors,
       },
     }),
     (c) => {
-      const { id } = c.req.valid('param');
-      const { status } = c.req.valid('json');
-      const r = deps.handle.db
-        .update(subscriptions)
-        .set({ status })
-        .where(eq(subscriptions.id, id))
-        .run();
-      if (r.changes === 0) throw new ApiFailure(404, 'not_found', `Abonnement ${id} introuvable.`);
-      bump(deps);
-      return c.json({ id, status }, 200);
+      const q = c.req.valid('query');
+      return c.json(
+        previewMatch(
+          deps,
+          {
+            pattern: q.pattern,
+            is_regex: q.is_regex,
+            amount_min: q.amount_min ?? null,
+            amount_max: q.amount_max ?? null,
+            account_id: q.account_id ?? null,
+          },
+          q.merchant ?? null,
+        ),
+        200,
+      );
     },
   );
 
@@ -532,6 +692,78 @@ export function createApp(deps: Deps): OpenAPIHono<AppEnv> {
         { key: row.key, kind: row.kind, name: row.name, color: row.color, order: row.sortOrder },
         200,
       );
+    },
+  );
+
+  // ——— Règles de classement (D87) ———
+  const IsoDay = z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'Date attendue : AAAA-MM-JJ.' });
+  app.openapi(
+    createRoute({
+      method: 'get',
+      path: '/v1/rules',
+      tags: ['Réglages'],
+      summary: 'Règles de classement',
+      description:
+        'Essayées dans l’ordre sur le libellé de chaque dépense et revenu ; la première qui correspond impose sa catégorie et/ou son marchand (abonnement). Appliquées à l’import et à tout l’historique.',
+      responses: { 200: json(z.array(RuleItem), 'Règles') },
+    }),
+    (c) => c.json(listRules(deps), 200),
+  );
+  app.openapi(
+    createRoute({
+      method: 'post',
+      path: '/v1/rules',
+      tags: ['Réglages'],
+      summary: 'Créer une règle (appliquée aussitôt à tout l’historique)',
+      request: { body: { content: { 'application/json': { schema: RuleInput } }, required: true } },
+      responses: { 201: json(RuleItem, 'Règle créée'), ...errors },
+    }),
+    (c) => c.json(createRule(deps, c.req.valid('json')), 201),
+  );
+  app.openapi(
+    createRoute({
+      method: 'patch',
+      path: '/v1/rules/{id}',
+      tags: ['Réglages'],
+      summary: 'Modifier ou déplacer une règle',
+      request: {
+        params: z.object({ id: z.string() }),
+        body: { content: { 'application/json': { schema: RulePatch } }, required: true },
+      },
+      responses: { 200: json(RuleItem, 'Règle'), ...errors },
+    }),
+    (c) => c.json(updateRule(deps, c.req.valid('param').id, c.req.valid('json')), 200),
+  );
+  app.openapi(
+    createRoute({
+      method: 'delete',
+      path: '/v1/rules/{id}',
+      tags: ['Réglages'],
+      summary: 'Supprimer une règle (les lignes reprennent leur classement d’origine)',
+      request: { params: z.object({ id: z.string() }) },
+      responses: { 200: json(z.object({ deleted: z.boolean() }), 'Supprimée'), ...errors },
+    }),
+    (c) => {
+      deleteRule(deps, c.req.valid('param').id);
+      return c.json({ deleted: true }, 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: 'get',
+      path: '/v1/unclassified',
+      tags: ['Lecture'],
+      summary: 'Dépenses à classer, regroupées par libellé',
+      description:
+        'Dépenses des comptes courants sans catégorie, regroupées par marchand ou libellé : chaque groupe propose un motif de règle.',
+      request: { query: z.object({ from: IsoDay.optional(), to: IsoDay.optional() }) },
+      responses: { 200: json(Unclassified, 'À classer'), ...errors },
+    }),
+    (c) => {
+      const q = c.req.valid('query');
+      return c.json(getUnclassified(deps, q.from ?? null, q.to ?? null), 200);
     },
   );
 

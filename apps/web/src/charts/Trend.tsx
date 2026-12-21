@@ -119,7 +119,7 @@ function Inner({
                 x={x(d.month)!}
                 y={y(toNumber(d.income.amount))}
                 width={bw - 1}
-                height={h - y(toNumber(d.income.amount))}
+                height={Math.max(0, h - y(toNumber(d.income.amount)))}
                 rx={2}
                 fill="var(--gain)"
                 opacity={0.8}
@@ -128,7 +128,7 @@ function Inner({
                 x={x(d.month)! + bw + 1}
                 y={y(toNumber(d.expenses.amount))}
                 width={bw - 1}
-                height={h - y(toNumber(d.expenses.amount))}
+                height={Math.max(0, h - y(toNumber(d.expenses.amount)))}
                 rx={2}
                 fill="var(--loss)"
                 opacity={0.7}

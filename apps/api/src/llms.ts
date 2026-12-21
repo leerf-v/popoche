@@ -27,10 +27,12 @@ Erreurs : \`{ "error": { "code", "message", "path", "hint" } }\` — le \`hint\`
 - GET /v1/history/breakdown?range=1A&class= — composition des actifs dans le temps (par classe, ou par ligne d'une classe + reste du patrimoine), valeurs et parts du total
 - GET /v1/allocation?level=class | ?level=asset&class=crypto — répartition
 - GET /v1/positions?range=1A — arbre global → classes → lignes (valeur, PRU, +/− value, variation, répartition, quote-part)
-- GET /v1/cashflow?month=2026-12 — revenus, dépenses, épargné, investi, taux, Sankey
+- GET /v1/cashflow?month=2026-12 | ?months=3 | ?year=2025 — revenus, dépenses, épargné, investi, taux, Sankey ; un mois, ou moyenne mensuelle d'une période (taux sur le total)
 - GET /v1/cashflow/trend?months=12 — tendance mensuelle
-- GET /v1/transactions?q=&category=&account=&from=&to=&cursor= — transactions paginées
-- GET /v1/subscriptions — abonnements, totaux, prélèvements à 30 jours
+- GET /v1/transactions?q=&category=&account=&from=&to=&cursor= — transactions paginées (détail réservé aux agents : l'interface ne montre que des totaux)
+- GET /v1/unclassified?from=&to= — dépenses restées en « Autre », regroupées par libellé (key = motif de règle proposé) : c'est à l'agent, jamais à l'humain, d'améliorer le classement
+- GET /v1/rules — règles de classement, dans l'ordre
+- GET /v1/subscriptions — charges récurrentes (abonnements et charges fixes) : règles, montant attendu, échéances avec statut (payée, montant différent, manquante), totaux, prélèvements à 30 jours
 - GET /v1/accounts, /v1/asset-classes, /v1/categories — référentiels
 - GET /v1/export — export complet JSON
 
@@ -43,8 +45,10 @@ Erreurs : \`{ "error": { "code", "message", "path", "hint" } }\` — le \`hint\`
 - GET /v1/ingest/schema — JSON Schema du lot.
 - Aucun cours n'est simulé en production : poussez les prices des actifs cotés et les fx_rates vers EUR de toute autre devise.
 - GET /v1/import-batches, DELETE /v1/import-batches/{id} — journal et annulation d'un lot.
-- PATCH /v1/transactions/{id} {category} — recatégoriser.
-- PATCH /v1/subscriptions/{id} {status} — detecte | actif | a_arreter | arrete | ignore.
+- POST /v1/rules {pattern, is_regex, category, merchant} — règle de classement : appliquée à tout l'historique et aux imports suivants. Proposer d'abord à l'humain ; préférer une règle à une recatégorisation ligne à ligne.
+- PATCH /v1/transactions/{id} {category} — recatégoriser une ligne (exception).
+- POST /v1/subscriptions {name, category, frequency, due_day, due_month, expected_amount, split, pattern, is_regex, amount_min, amount_max, account_id} — déclarer une charge récurrente (loyer, assurance…) : dépense logique + règle de reconnaissance. Chaque paiement est rattaché à l'échéance théorique la plus proche (D91). GET /v1/rules/preview pour vérifier la règle avant.
+- PATCH /v1/subscriptions/{id} {…, ended_on, status, match} · DELETE /v1/subscriptions/{id} — modifier, terminer, supprimer. Popoche ne modifie jamais les montants.
 
 ## Documentation
 

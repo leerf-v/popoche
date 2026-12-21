@@ -64,7 +64,7 @@ curl -X POST "$POPOCHE_URL/v1/ingest?dry_run=true" -H "Authorization: Bearer $PO
 | `interet` | ≥ 0 | — | Rendement de la trésorerie |
 | `frais` | ≤ 0 | — | Coût isolé d'un placement (garde, réseau…) : réduit la performance, n'est pas un retrait |
 | `revenu` | ≥ 0 | — | Sur un compte courant : compte dans les revenus |
-| `depense` | ± | — | Sur un compte courant : compte dans les dépenses (un remboursement marchand peut être positif). Sans catégorie → `a_classer`. |
+| `depense` | ± | — | Sur un compte courant : compte dans les dépenses (un remboursement marchand peut être positif). Sans catégorie → `a_classer` (affichée « Autre »). |
 | `remboursement_dette` | ≤ 0 | — | Échéance de prêt depuis le compte courant |
 
 ## Entités
@@ -100,7 +100,7 @@ curl -X POST "$POPOCHE_URL/v1/ingest?dry_run=true" -H "Authorization: Bearer $PO
 | `valuation_mode` | non | `marche` (défaut, prix rafraîchis) ou `declare` (valeurs déclarées : FCPE, immobilier…) |
 
 ### transactions
-`external_id`, `account_external_id`, `date`, `type`, `amount` (requis) · `asset_external_id`, `quantity`, `unit_price`, `currency`, `label`, `merchant`, `category`, `transfer_group` (optionnels). Une catégorie modifiée dans l'interface n'est plus écrasée par une ré-ingestion.
+`external_id`, `account_external_id`, `date`, `type`, `amount` (requis) · `asset_external_id`, `quantity`, `unit_price`, `currency`, `label`, `merchant`, `category`, `transfer_group` (optionnels). Pour une dépense ou un revenu, les règles de classement (D87) passent avant `category` et `merchant` : la première dont le motif figure dans `label` (ou `merchant`) l'emporte. Une catégorie modifiée à la main n'est écrasée ni par une règle ni par une ré-ingestion.
 
 ### prices
 `asset_external_id`, `timestamp`, `price` (requis) · `granularity` (`horaire` | `quotidien`, déduite si absente). Seule source de cours en production : pousser au moins un prix par actif `marche`, puis régulièrement. En développement, ils priment sur le fournisseur simulé.

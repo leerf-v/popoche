@@ -170,17 +170,24 @@ export function Section({
   children,
   className,
 }: {
-  title: ReactNode;
+  /** Sans titre : l'en-tête ne garde que `aside`, aligné à droite. */
+  title?: ReactNode;
   aside?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
   return (
     <section className={cx('card p-4 sm:p-6', className)}>
-      <header className="mb-4 flex min-h-8 flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold tracking-[-0.015em]">{title}</h2>
-        {aside}
-      </header>
+      {(title || aside) && (
+        <header className="mb-4 flex min-h-8 flex-wrap items-center justify-between gap-3">
+          {title ? (
+            <h2 className="text-lg font-semibold tracking-[-0.015em]">{title}</h2>
+          ) : (
+            <span />
+          )}
+          {aside}
+        </header>
+      )}
       {children}
     </section>
   );

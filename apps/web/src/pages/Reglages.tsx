@@ -10,6 +10,7 @@ import {
   type AccountItemT,
   type ImportBatchItemT,
 } from '@popoche/core';
+import { RuleForm, RulesList } from '../components/rules';
 import { PageHeader } from '../components/shell';
 import {
   Badge,
@@ -37,6 +38,7 @@ const dateTime = new Intl.DateTimeFormat('fr-FR', {
 });
 
 const SECTIONS = [
+  { id: 'regles', label: 'Règles' },
   { id: 'taxonomies', label: 'Classes et catégories' },
   { id: 'comptes', label: 'Comptes' },
   { id: 'api', label: 'Accès API' },
@@ -75,6 +77,7 @@ export function ReglagesPage() {
           </a>
         ))}
       </nav>
+      <Rules />
       <Taxonomies />
       <Accounts />
       <Tokens />
@@ -181,6 +184,23 @@ function TaxonomyList({
         </li>
       ))}
     </ul>
+  );
+}
+
+function Rules() {
+  return (
+    <Section title="Règles de classement" className="scroll-mt-20">
+      <div id="regles" className="flex flex-col gap-5">
+        <p className="max-w-2xl text-sm text-ink-2">
+          Facultatif : le classement est automatique. Une règle force la catégorie ou l’abonnement
+          des lignes dont le libellé contient un motif, sur tout l’historique.
+        </p>
+        <RulesList />
+        <div className="rounded-md border border-line p-3">
+          <RuleForm />
+        </div>
+      </div>
+    </Section>
   );
 }
 

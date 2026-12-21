@@ -147,19 +147,23 @@ export function computeCashflow(
     });
     outflow = outflow.plus(x.value);
   }
-  let drawn = ZERO; // retraits nets d'épargne vers les comptes courants
-  for (const x of investList) {
-    if (x.value.gt(0)) {
-      const acc = labels.account(x.key);
-      targets.push({
-        id: `acct:${x.key}`,
-        label: acc.name,
-        color: acc.color,
-        side: 'target',
-        value: x.value,
-      });
-      outflow = outflow.plus(x.value);
-    } else drawn = drawn.plus(x.value.neg());
+  // Placements : seul le net de la période sort (D89). Un retrait d'un compte d'épargne n'est jamais
+  // un revenu ; il compense d'abord les versements sur les autres comptes (réallocation), au prorata.
+  const placed = investList.filter((x) => x.value.gt(0));
+  const placedSum = sum(placed.map((x) => x.value));
+  const netPlaced = totalInvested.gt(0) ? totalInvested : ZERO;
+  for (const x of placed) {
+    const v = placedSum.isZero() ? ZERO : x.value.times(netPlaced).div(placedSum);
+    if (!v.gt(0)) continue;
+    const acc = labels.account(x.key);
+    targets.push({
+      id: `acct:${x.key}`,
+      label: acc.name,
+      color: acc.color,
+      side: 'target',
+      value: v,
+    });
+    outflow = outflow.plus(v);
   }
   if (others.gt(0)) {
     targets.push({
@@ -181,26 +185,28 @@ export function computeCashflow(
     });
     outflow = outflow.plus(debt);
   }
-  const balance = inflow.plus(drawn).minus(outflow);
-  if (balance.lt(0)) drawn = drawn.plus(balance.neg());
-  if (drawn.gt(0)) {
+  // À gauche, seulement l'argent venu de l'extérieur. Sorties > revenus : le manque est un déficit,
+  // à part (jamais compté dans les revenus), couvert par l'épargne ou le solde des comptes courants.
+  const balance = inflow.minus(outflow);
+  const deficit = balance.lt(0) ? balance.neg() : ZERO;
+  if (deficit.gt(0)) {
     nodes.push({
-      id: 'drawn',
-      label: 'Puisé dans l’épargne',
-      color: '#948E88',
+      id: 'deficit',
+      label: 'Déficit, couvert par l’épargne',
+      color: '#C4554D',
       side: 'source',
-      value: drawn,
+      value: deficit,
     });
-    links.push({ source: 'drawn', target: center, value: drawn });
+    links.push({ source: 'deficit', target: center, value: deficit });
   }
-  const centerValue = inflow.plus(drawn);
-  if (centerValue.gt(0)) {
+  const shown = inflow.gt(0) || deficit.gt(0);
+  if (shown) {
     nodes.push({
       id: center,
       label: 'Revenus du mois',
       color: '#7A8494',
       side: 'center',
-      value: centerValue,
+      value: inflow,
     });
   }
   if (balance.gt(0)) {
@@ -229,7 +235,7 @@ export function computeCashflow(
     investedByAccount: investList.map((x) => ({ accountId: x.key, value: x.value })),
     debtRepayment: debt,
     forOthers: others,
-    nodes: centerValue.gt(0) ? nodes : [],
-    links: centerValue.gt(0) ? links : [],
+    nodes: shown ? nodes : [],
+    links: shown ? links : [],
   };
 }

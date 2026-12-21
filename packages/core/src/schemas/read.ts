@@ -174,7 +174,12 @@ export const SankeyLinkSchema = z.object({
 });
 
 export const Cashflow = z.object({
-  month: z.string().describe('AAAA-MM'),
+  month: z.string().describe('AAAA-MM : dernier mois de la période.'),
+  from_month: z.string().describe('AAAA-MM : premier mois de la période.'),
+  months: z
+    .number()
+    .int()
+    .describe('Nombre de mois. Au-delà de 1, montants = moyenne mensuelle ; taux = sur le total.'),
   income: Money.describe(
     'Revenus : transactions de type revenu sur les comptes courants, à ma quote-part.',
   ),
@@ -259,6 +264,59 @@ export const SubscriptionItem = z.object({
   next_date: z.string().nullable(),
   status: z.enum(SUBSCRIPTION_STATUSES),
   origin: z.enum(['detection', 'declaration']),
+  expected_amount: z
+    .string()
+    .nullable()
+    .describe(
+      'Montant attendu par échéance, indicatif (D90) : sert au statut des échéances, jamais aux calculs. Null = dernier montant payé.',
+    ),
+  rules: z
+    .array(
+      z.object({
+        id: z.string(),
+        pattern: z.string(),
+        is_regex: z.boolean(),
+        amount_min: z.string().nullable(),
+        amount_max: z.string().nullable(),
+        account_id: z.string().nullable(),
+      }),
+    )
+    .describe('Règles qui reconnaissent cette charge (GET /v1/rules).'),
+  due_day: z
+    .number()
+    .int()
+    .describe('Jour d’échéance (1–31 ; hebdomadaire : 1 = lundi), choisi ou déduit des paiements.'),
+  due_day_auto: z.boolean().describe('Jour d’échéance déduit des paiements (non choisi).'),
+  due_month: z.number().int().nullable().describe('Mois d’échéance (annuel, trimestriel).'),
+  split: z
+    .boolean()
+    .describe('Paiement en plusieurs fois : les paiements d’une échéance s’additionnent.'),
+  ended_on: z.string().nullable().describe('Charge terminée : plus d’échéance après cette date.'),
+  schedule: z
+    .array(
+      z.object({
+        due: z.string().describe('Échéance théorique (AAAA-MM-JJ).'),
+        month: z.string().describe('Mois couvert par l’échéance (AAAA-MM).'),
+        status: z
+          .enum(['payee', 'montant_different', 'manquante', 'en_attente'])
+          .describe(
+            'en_attente : échéance récente ou postérieure aux dernières données du compte (paiement pas encore dans les relevés).',
+          ),
+        amount: z.string().nullable().describe('Montant payé pour cette échéance.'),
+        paid_on: z.string().nullable().describe('Date du paiement rattaché.'),
+        reference: z
+          .string()
+          .nullable()
+          .describe('Montant de comparaison : l’attendu, sinon l’échéance payée précédente.'),
+      }),
+    )
+    .describe(
+      'Les 12 dernières échéances, chaque paiement rattaché à l’échéance la plus proche (D91).',
+    ),
+  extra_payments: z
+    .number()
+    .int()
+    .describe('Paiements sans échéance libre à moins d’une demi-période (paiements en plus).'),
   history: z.array(
     z.object({ date: z.string(), from: z.string(), to: z.string(), change_pct: Pct }),
   ),
@@ -286,6 +344,66 @@ export const SubscriptionList = z.object({
     .describe('Prélèvements attendus dans les 30 prochains jours.'),
 });
 export type SubscriptionListT = z.infer<typeof SubscriptionList>;
+
+export const RuleItem = z.object({
+  id: z.string(),
+  position: z
+    .number()
+    .int()
+    .describe('Ordre d’essai : la première règle qui correspond l’emporte.'),
+  pattern: z.string(),
+  is_regex: z.boolean(),
+  category: z.string().nullable().describe('Clé de catégorie imposée.'),
+  merchant: z
+    .string()
+    .nullable()
+    .describe('Marchand imposé : regroupe les prélèvements d’un abonnement.'),
+  amount_min: z.string().nullable().describe('Montant absolu minimal (filtre facultatif).'),
+  amount_max: z.string().nullable().describe('Montant absolu maximal (filtre facultatif).'),
+  account_id: z.string().nullable().describe('Compte précis (filtre facultatif).'),
+  matches: z.number().int().describe('Dépenses et revenus classés par cette règle.'),
+});
+export type RuleItemT = z.infer<typeof RuleItem>;
+export const RuleInput = z.object({
+  pattern: z
+    .string()
+    .min(1)
+    .describe('Texte cherché dans le libellé (sans casse ni accents), ou regex.'),
+  is_regex: z.boolean().default(false),
+  category: z.string().nullable().default(null),
+  merchant: z.string().nullable().default(null),
+  amount_min: z
+    .string()
+    .regex(/^\d+(\.\d+)?$/)
+    .nullable()
+    .default(null),
+  amount_max: z
+    .string()
+    .regex(/^\d+(\.\d+)?$/)
+    .nullable()
+    .default(null),
+  account_id: z.string().nullable().default(null),
+  position: z.number().int().optional().describe('Défaut : en dernier.'),
+});
+export const RulePatch = RuleInput.partial();
+
+export const UnclassifiedItem = z.object({
+  key: z
+    .string()
+    .describe('Libellé regroupé (marchand, sinon libellé sans numéros) : motif proposé.'),
+  example: z.string().describe('Un libellé complet de ce groupe.'),
+  count: z.number().int(),
+  total: Money,
+  last_date: z.string(),
+});
+export const Unclassified = z.object({
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+  count: z.number().int(),
+  total: Money,
+  items: z.array(UnclassifiedItem),
+});
+export type UnclassifiedT = z.infer<typeof Unclassified>;
 
 export const TaxonomyItem = z.object({
   key: z.string(),
@@ -330,6 +448,11 @@ export const Settings = z.object({
   analysis_start: IsoDateString.nullable().describe(
     'Date de début d’analyse : la période TOUT part de cette date (null = depuis le premier mouvement).',
   ),
+  hidden_categories: z
+    .array(z.string())
+    .describe(
+      'Catégories masquées dans Flux (Sankey, dépenses par catégorie). Affichage seulement : totaux et taux inchangés.',
+    ),
 });
 export type SettingsT = z.infer<typeof Settings>;
 export const SettingsPatch = Settings.partial();

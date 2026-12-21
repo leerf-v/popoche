@@ -16,10 +16,12 @@ Base `/v1`. Spécification OpenAPI 3.1 générée depuis les schémas Zod : `GET
 | `GET /v1/history/breakdown?range=1A&class=` | Actifs hors dettes ventilés : `series[{ key, name, kind }]` (une par classe, ou avec `class` une par ligne + `reste`), `points[{ t, total, class_total, values[], pcts[] }]` dans l'ordre des séries |
 | `GET /v1/allocation?level=class` · `?level=asset&class=crypto` | `items` (toutes les parts, % du parent), `donut` (parts < 2 % regroupées au-delà de 10 lignes), `total` |
 | `GET /v1/positions?range=1A` | `total`, `classes[]` → `lines[]`, chacun avec `value`, `gain`, `gain_pct`, `variation`, `variation_pct`, `allocation_pct` ; lignes : `unit_cost` (PRU), `quantity`, `total_value`, `share_pct` |
-| `GET /v1/cashflow?month=2026-11` | `income`, `expenses`, `saved`, `savings_rate_pct`, `invested`, `investment_rate_pct`, `for_others`, `income_by_category`, `expenses_by_category`, `sankey{ nodes, links }` |
+| `GET /v1/cashflow?month=2026-11` · `?months=3` · `?year=2025` | Un mois, ou moyenne mensuelle des N derniers mois complets ou d'une année civile (`from_month`, `month`, `months`) ; taux sur le total de la période. `income`, `expenses`, `saved`, `savings_rate_pct`, `invested`, `investment_rate_pct`, `for_others`, `income_by_category`, `expenses_by_category`, `sankey{ nodes, links }` |
 | `GET /v1/cashflow/trend?months=12&end=2026-11` | `months[{ month, income, expenses, saved, savings_rate_pct }]` |
 | `GET /v1/transactions?q=&category=&account=&type=&from=&to=&cursor=&limit=` | `items[]`, `next_cursor` (pagination par curseur, date décroissante) |
-| `GET /v1/subscriptions` | `totals{ monthly, annual, active_count }`, `items[]` (triés par coût annualisé), `upcoming[]` (30 jours) |
+| `GET /v1/unclassified?from=&to=` | Dépenses restées en « Autre », regroupées par libellé (pour un agent) : `count`, `total`, `items[{ key, example, count, total, last_date }]` (`key` = motif proposé) |
+| `GET /v1/rules` | Règles de classement dans leur ordre d'essai, avec `matches` (lignes classées) |
+| `GET /v1/subscriptions` | Charges récurrentes (D90), chacune avec `rules[]`, `expected_amount` et `schedule[{ month, status: payee \| montant_different \| manquante, amount }]`. `totals{ monthly, annual, active_count }`, `items[]` (triés par coût annualisé), `upcoming[]` (30 jours) |
 | `GET /v1/accounts` · `/v1/asset-classes` · `/v1/categories` | Référentiels |
 | `GET /v1/export` | Export complet JSON (source de vérité et taxonomies) |
 
@@ -36,10 +38,13 @@ Périodes : `1J` `7J` `1M` `3M` `6M` `YTD` `1A` `TOUT`. La valeur de départ est
 | `POST /v1/ingest/csv?entity=&source=` | Ingestion CSV |
 | `GET /v1/ingest/schema` | JSON Schema du lot |
 | `GET /v1/import-batches` · `DELETE /v1/import-batches/{id}` | Journal, annulation |
-| `PATCH /v1/transactions/{id}` `{ category }` | Recatégorisation (protégée des ré-ingestions) |
-| `PATCH /v1/subscriptions/{id}` `{ status }` | `detecte` · `actif` · `a_arreter` · `arrete` · `ignore` |
+| `POST /v1/rules` `{ pattern, is_regex, category, merchant, position }` · `PATCH` · `DELETE /v1/rules/{id}` | Règles de classement (D87) : appliquées aussitôt à tout l'historique, puis à chaque import |
+| `PATCH /v1/transactions/{id}` `{ category }` | Recatégorisation d'une ligne (prime sur les règles et les ré-ingestions) |
+| `POST /v1/subscriptions` `{ name, category, frequency, due_day, due_month, expected_amount, split, pattern, is_regex, amount_min, amount_max, account_id }` | Déclarer une charge récurrente : la dépense logique et la règle qui reconnaît ses paiements (D90, D91) |
+| `PATCH /v1/subscriptions/{id}` `{ …mêmes champs, ended_on, status, match }` · `DELETE /v1/subscriptions/{id}` | Modifier (règle comprise via `match`), terminer, supprimer une charge |
+| `GET /v1/rules/preview?pattern=&is_regex=&amount_min=&amount_max=&account_id=` | Aperçu d'une règle : paiements trouvés, 5 derniers, et ceux déjà rattachés à une autre charge |
 | `PATCH /v1/asset-classes/{key}` · `/v1/categories/{key}` `{ name, color, order }` | Taxonomies |
-| `GET` · `PATCH /v1/settings` `{ analysis_start }` | Date de début d'analyse : borne la période `TOUT` (`null` = depuis le premier mouvement) ; aucune donnée n'est modifiée |
+| `GET` · `PATCH /v1/settings` `{ analysis_start, hidden_categories }` | Date de début d'analyse : borne la période `TOUT` (`null` = depuis le premier mouvement) ; catégories masquées dans Flux (affichage seulement). Aucune donnée n'est modifiée |
 | `PATCH /v1/accounts/{id}` `{ role, hidden, ownership }` | Rôle, visibilité (un compte masqué sort de tous les agrégats) et quote-part datée (`[]` = 100 %) |
 | `GET/POST /v1/tokens` · `DELETE /v1/tokens/{id}` | Jetons (session uniquement) |
 | `POST /v1/auth/login` `{ password }` · `POST /v1/auth/logout` · `GET /v1/auth/session` | Session de l'interface |

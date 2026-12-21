@@ -1,20 +1,15 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { useEffect, useState, type ReactNode } from 'react';
-import {
-  addMonthsToMonth,
-  monthBounds,
-  todayParis,
-  type CashflowT,
-  type TransactionItemT,
-} from '@popoche/core';
+import { type ReactNode } from 'react';
+import { addMonthsToMonth, todayParis, type CashflowT, type SettingsT } from '@popoche/core';
 import { Sankey } from '../charts/Sankey';
 import { Trend } from '../charts/Trend';
-import { IconChevron, IconChevronLeft, IconSearch } from '../components/icons';
+import { IconChevron, IconChevronLeft } from '../components/icons';
 import { PageHeader } from '../components/shell';
 import {
-  Badge,
   EmptyState,
+  Segmented,
   ErrorState,
   Money,
   Pct,
@@ -23,74 +18,171 @@ import {
   Swatch,
   cx,
 } from '../components/ui';
-import { api, type TaxonomyItemT } from '../lib/api';
-import { formatDay, formatMonth, share, shareDecimals } from '../lib/format';
+import { api } from '../lib/api';
+import { formatMonth, formatShortMonth, share } from '../lib/format';
+
+type Period = 'mois' | '3m' | '12m' | 'annee';
+const PERIODS: { value: Period; label: string; title: string }[] = [
+  { value: 'mois', label: 'Mois', title: 'Un mois précis' },
+  { value: '3m', label: '3 mois', title: 'Moyenne mensuelle des 3 derniers mois complets' },
+  { value: '12m', label: '12 mois', title: 'Moyenne mensuelle des 12 derniers mois complets' },
+  { value: 'annee', label: 'Année', title: 'Moyenne mensuelle d’une année civile' },
+];
+
+/** Mois de la période, pour le titre : « mars 2026 » ou « sept. 2026 → nov. 2026 ». */
+function periodLabel(cf: CashflowT | undefined): string {
+  if (!cf) return '';
+  if (cf.months === 1) return formatMonth(cf.month);
+  return `Moyenne mensuelle · ${formatShortMonth(cf.from_month)} ${cf.from_month.slice(0, 4)} → ${formatShortMonth(cf.month)} ${cf.month.slice(0, 4)}`;
+}
+
+function Stepper({
+  label,
+  text,
+  onPrev,
+  onNext,
+  nextDisabled,
+}: {
+  label: string;
+  text: string;
+  onPrev: () => void;
+  onNext: () => void;
+  nextDisabled: boolean;
+}) {
+  return (
+    <div
+      className="flex items-center gap-1 rounded-md border border-line bg-surface-2 p-0.5"
+      role="group"
+      aria-label={label}
+    >
+      <button
+        type="button"
+        aria-label={`${label} précédent`}
+        onClick={onPrev}
+        className="inline-flex size-7 items-center justify-center rounded-[5px] text-ink-2 hover:bg-surface hover:text-ink"
+      >
+        <IconChevronLeft width={16} height={16} />
+      </button>
+      <span className="min-w-24 text-center text-sm font-medium capitalize" aria-live="polite">
+        {text}
+      </span>
+      <button
+        type="button"
+        aria-label={`${label} suivant`}
+        disabled={nextDisabled}
+        onClick={onNext}
+        className="inline-flex size-7 items-center justify-center rounded-[5px] text-ink-2 hover:bg-surface hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent"
+      >
+        <IconChevron width={16} height={16} />
+      </button>
+    </div>
+  );
+}
 
 export function FluxPage() {
   const search = useSearch({ from: '/app/flux' });
   const navigate = useNavigate({ from: '/flux' });
-  const current = todayParis().slice(0, 7);
+  // Le mois en cours est incomplet : Flux s'arrête au dernier mois complet (D88).
+  const current = addMonthsToMonth(todayParis().slice(0, 7), -1);
+  const year = new Date().getFullYear().toString();
+  const period: Period = search.period ?? 'mois';
   const month = search.month ?? current;
-  const go = (m: string) =>
-    void navigate({
-      search: (p) => ({ ...p, month: m === current ? undefined : m }),
-      replace: true,
-    });
-  const cf = useQuery({ queryKey: ['cashflow', month], queryFn: () => api.cashflow(month) });
-  const trend = useQuery({ queryKey: ['trend', month], queryFn: () => api.trend(month) });
+  const selectedYear = search.year ?? year;
+  const set = (p: Partial<typeof search>) =>
+    void navigate({ search: (prev) => ({ ...prev, ...p }), replace: true });
+  const query =
+    period === 'mois'
+      ? { month }
+      : period === 'annee'
+        ? { year: selectedYear }
+        : { months: period === '3m' ? 3 : 12 };
+  const cf = useQuery({ queryKey: ['cashflow', query], queryFn: () => api.cashflow(query) });
+  const trendEnd = period === 'mois' ? month : (cf.data?.month ?? current);
+  const trend = useQuery({ queryKey: ['trend', trendEnd], queryFn: () => api.trend(trendEnd) });
+  const average = (cf.data?.months ?? 1) > 1;
+  const qc = useQueryClient();
+  const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings });
+  const hidden = settings.data?.hidden_categories ?? [];
+  const saveHidden = useMutation({
+    mutationFn: (keys: string[]) => api.patchSettings({ hidden_categories: keys }),
+    onMutate: (keys) =>
+      qc.setQueryData(['settings'], (old: SettingsT | undefined) =>
+        old ? { ...old, hidden_categories: keys } : old,
+      ),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['settings'] }),
+  });
+  const setHidden = (keys: string[]) => saveHidden.mutate(keys);
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Flux">
-        <div
-          className="flex items-center gap-1 rounded-md border border-line bg-surface-2 p-0.5"
-          role="group"
-          aria-label="Mois"
-        >
-          <button
-            type="button"
-            aria-label="Mois précédent"
-            onClick={() => go(addMonthsToMonth(month, -1))}
-            className="inline-flex size-7 items-center justify-center rounded-[5px] text-ink-2 hover:bg-surface hover:text-ink"
-          >
-            <IconChevronLeft width={16} height={16} />
-          </button>
-          <span className="min-w-36 text-center text-sm font-medium capitalize" aria-live="polite">
-            {formatMonth(month)}
-          </span>
-          <button
-            type="button"
-            aria-label="Mois suivant"
-            disabled={month >= current}
-            onClick={() => go(addMonthsToMonth(month, 1))}
-            className="inline-flex size-7 items-center justify-center rounded-[5px] text-ink-2 hover:bg-surface hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent"
-          >
-            <IconChevron width={16} height={16} />
-          </button>
+        {/* Sélecteur de période fixe à droite ; le choix du mois ou de l’année s’ajoute à sa gauche. */}
+        <div className="flex w-full flex-wrap-reverse items-center justify-end gap-2 sm:w-auto">
+          {period === 'mois' && (
+            <Stepper
+              label="Mois"
+              text={formatMonth(month)}
+              onPrev={() => set({ month: addMonthsToMonth(month, -1) })}
+              onNext={() => {
+                const m = addMonthsToMonth(month, 1);
+                set({ month: m === current ? undefined : m });
+              }}
+              nextDisabled={month >= current}
+            />
+          )}
+          {period === 'annee' && (
+            <Stepper
+              label="Année"
+              text={selectedYear}
+              onPrev={() => set({ year: String(Number(selectedYear) - 1) })}
+              onNext={() => {
+                const y = String(Number(selectedYear) + 1);
+                set({ year: y === year ? undefined : y });
+              }}
+              nextDisabled={selectedYear >= year}
+            />
+          )}
+          <Segmented
+            label="Période"
+            value={period}
+            onChange={(v) => set({ period: v === 'mois' ? undefined : v })}
+            options={PERIODS}
+          />
         </div>
       </PageHeader>
+      <p className="-mt-3 text-sm text-ink-2" aria-live="polite">
+        {periodLabel(cf.data)}
+        {average && ' : montants par mois, taux sur toute la période.'}
+      </p>
 
       {cf.isError ? (
         <ErrorState error={cf.error} onRetry={() => void cf.refetch()} />
       ) : (
-        <Kpis data={cf.data} inProgress={month === current} />
+        <Kpis data={cf.data} />
       )}
 
-      <Section title="D’où vient l’argent, où il va">
+      <Section aside={<CategoryFilter hidden={hidden} onChange={setHidden} />}>
         {!cf.data ? (
           <Skeleton className="h-[360px] w-full" />
         ) : cf.data.sankey.nodes.length === 0 ? (
-          <EmptyState title="Aucun flux ce mois-ci">
+          <EmptyState title="Aucun flux sur cette période">
             Les revenus et dépenses des comptes courants apparaîtront ici.
           </EmptyState>
         ) : (
-          <Sankey data={cf.data.sankey} monthKey={month} />
+          <Sankey
+            data={withoutHidden(cf.data.sankey, hidden)}
+            monthKey={`${cf.data.from_month}:${cf.data.month}:${hidden.join(',')}`}
+          />
         )}
       </Section>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Section title="Dépenses par catégorie">
-          {!cf.data ? <Skeleton className="h-64 w-full" /> : <CategoryBars data={cf.data} />}
+          {!cf.data ? (
+            <Skeleton className="h-64 w-full" />
+          ) : (
+            <CategoryBars data={cf.data} hidden={hidden} />
+          )}
         </Section>
         <Section title="Tendance sur 12 mois" aside={<Legend />}>
           {trend.isError ? (
@@ -102,8 +194,6 @@ export function FluxPage() {
           )}
         </Section>
       </div>
-
-      <Transactions month={month} />
     </div>
   );
 }
@@ -144,7 +234,7 @@ function Kpi({
   );
 }
 
-function Kpis({ data, inProgress }: { data: CashflowT | undefined; inProgress: boolean }) {
+function Kpis({ data }: { data: CashflowT | undefined }) {
   if (!data) return <Skeleton className="h-[104px] w-full rounded-[var(--radius-lg)]" />;
   // Mobile : grille 2 × 2 + « Investi » sur toute la largeur ; desktop : une rangée de 5.
   const cell = (i: number) =>
@@ -156,7 +246,7 @@ function Kpis({ data, inProgress }: { data: CashflowT | undefined; inProgress: b
     );
   return (
     <section aria-label="Indicateurs du mois" className="card grid grid-cols-2 lg:grid-cols-5">
-      <Kpi className={cell(0)} label="Revenus" sub={inProgress ? 'Mois en cours' : undefined}>
+      <Kpi className={cell(0)} label="Revenus">
         <Money value={data.income.amount} decimals={0} />
       </Kpi>
       <Kpi className={cell(1)} label="Dépenses">
@@ -166,7 +256,9 @@ function Kpis({ data, inProgress }: { data: CashflowT | undefined; inProgress: b
         className={cell(2)}
         label="Épargné"
         sub={
-          data.for_others.amount !== '0.00' ? (
+          data.saved.amount.startsWith('-') ? (
+            <span className="text-loss">Déficit : sorties &gt; revenus</span>
+          ) : data.for_others.amount !== '0.00' ? (
             <>
               {data.for_others.amount.startsWith('-') ? 'Reçu d’autrui ' : 'Après pour autrui '}
               <Money
@@ -203,8 +295,80 @@ function Kpis({ data, inProgress }: { data: CashflowT | undefined; inProgress: b
   );
 }
 
-function CategoryBars({ data }: { data: CashflowT }) {
-  const rows = data.expenses_by_category;
+/** Masque des catégories du Sankey (affichage seulement : le nœud central garde le total exact). */
+function withoutHidden(data: CashflowT['sankey'], hidden: string[]): CashflowT['sankey'] {
+  if (hidden.length === 0) return data;
+  const gone = new Set(hidden.flatMap((k) => [`in:${k}`, `out:${k}`]));
+  return {
+    nodes: data.nodes.filter((n) => !gone.has(n.id)),
+    links: data.links.filter((l) => !gone.has(l.source) && !gone.has(l.target)),
+  };
+}
+
+/** Liste à cocher des catégories affichées dans Flux ; le choix est mémorisé dans les réglages. */
+function CategoryFilter({
+  hidden,
+  onChange,
+}: {
+  hidden: string[];
+  onChange: (keys: string[]) => void;
+}) {
+  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories, staleTime: 300_000 });
+  const toggle = (key: string, shown: boolean) =>
+    onChange(shown ? hidden.filter((k) => k !== key) : [...hidden, key]);
+  const group = (kind: 'revenu' | 'depense', label: string) => (
+    <DropdownMenu.Group>
+      <DropdownMenu.Label className="px-2 pt-2 pb-1 text-xs font-medium text-ink-3">
+        {label}
+      </DropdownMenu.Label>
+      {(cats.data ?? [])
+        .filter((c) => c.kind === kind)
+        .map((c) => (
+          <DropdownMenu.CheckboxItem
+            key={c.key}
+            checked={!hidden.includes(c.key)}
+            onCheckedChange={(v) => toggle(c.key, v === true)}
+            onSelect={(e) => e.preventDefault()}
+            className="flex h-8 cursor-pointer items-center gap-2 rounded-sm px-2 text-sm text-ink-2 outline-none data-[highlighted]:bg-surface-2 data-[highlighted]:text-ink data-[state=checked]:text-ink"
+          >
+            <span className="flex size-4 items-center justify-center rounded-[4px] border border-line">
+              <DropdownMenu.ItemIndicator>
+                <span className="block size-2 rounded-[2px] bg-accent-line" />
+              </DropdownMenu.ItemIndicator>
+            </span>
+            <Swatch color={c.color} />
+            <span className="flex-1">{c.name}</span>
+          </DropdownMenu.CheckboxItem>
+        ))}
+    </DropdownMenu.Group>
+  );
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button
+          type="button"
+          className="h-8 rounded-md border border-line px-3 text-sm text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
+        >
+          Catégories
+          {hidden.length > 0 ? ` · ${hidden.length} masquée${hidden.length > 1 ? 's' : ''}` : ''}
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={6}
+          className="z-50 max-h-[70vh] min-w-56 overflow-y-auto rounded-md border border-line bg-surface p-1 shadow-pop fade-in"
+        >
+          {group('revenu', 'Revenus')}
+          {group('depense', 'Dépenses')}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+function CategoryBars({ data, hidden }: { data: CashflowT; hidden: string[] }) {
+  const rows = data.expenses_by_category.filter((r) => !hidden.includes(r.key));
   if (rows.length === 0) return <EmptyState title="Aucune dépense ce mois-ci" />;
   const max = rows[0]!.value.amount;
   return (
@@ -235,238 +399,5 @@ function CategoryBars({ data }: { data: CashflowT }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return v;
-}
-
-function Transactions({ month }: { month: string }) {
-  const search = useSearch({ from: '/app/flux' });
-  const navigate = useNavigate({ from: '/flux' });
-  const qc = useQueryClient();
-  const [text, setText] = useState(search.q ?? '');
-  const q = useDebounced(text, 250);
-  useEffect(() => {
-    if ((search.q ?? '') !== q)
-      void navigate({ search: (p) => ({ ...p, q: q || undefined }), replace: true });
-  }, [q, search.q, navigate]);
-
-  const { from, to } = monthBounds(month);
-  const params = { q: search.q, category: search.cat, account: search.acct, from, to };
-  const list = useInfiniteQuery({
-    queryKey: ['transactions', params],
-    queryFn: ({ pageParam }) => api.transactions({ ...params, cursor: pageParam }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-  });
-  const categories = useQuery({
-    queryKey: ['categories'],
-    queryFn: api.categories,
-    staleTime: 300_000,
-  });
-  const accounts = useQuery({ queryKey: ['accounts'], queryFn: api.accounts, staleTime: 300_000 });
-  const recat = useMutation({
-    mutationFn: ({ id, category }: { id: string; category: string | null }) =>
-      api.recategorize(id, category),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['transactions'] });
-      void qc.invalidateQueries({ queryKey: ['cashflow'] });
-      void qc.invalidateQueries({ queryKey: ['trend'] });
-    },
-  });
-
-  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
-  const selectCls =
-    'h-8 rounded-md border border-line bg-surface px-2 text-sm text-ink outline-none focus:border-accent-line';
-
-  return (
-    <Section title="Transactions">
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <label className="relative flex min-w-0 flex-1 basis-56 items-center">
-          <span className="sr-only">Rechercher</span>
-          <IconSearch className="pointer-events-none absolute left-2.5 text-ink-3" />
-          <input
-            type="search"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Rechercher un libellé ou un marchand"
-            className="h-8 w-full rounded-md border border-line bg-surface pr-2 pl-8 text-sm outline-none placeholder:text-ink-3 focus:border-accent-line"
-          />
-        </label>
-        <select
-          aria-label="Filtrer par catégorie"
-          className={selectCls}
-          value={search.cat ?? ''}
-          onChange={(e) =>
-            void navigate({
-              search: (p) => ({ ...p, cat: e.target.value || undefined }),
-              replace: true,
-            })
-          }
-        >
-          <option value="">Toutes les catégories</option>
-          <CategoryOptions items={categories.data ?? []} />
-        </select>
-        <select
-          aria-label="Filtrer par compte"
-          className={selectCls}
-          value={search.acct ?? ''}
-          onChange={(e) =>
-            void navigate({
-              search: (p) => ({ ...p, acct: e.target.value || undefined }),
-              replace: true,
-            })
-          }
-        >
-          <option value="">Tous les comptes</option>
-          {(accounts.data ?? []).map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-              {a.institution ? ` · ${a.institution}` : ''}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {list.isError ? (
-        <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-      ) : !list.data ? (
-        <div className="flex flex-col gap-2">
-          {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} className="h-10 w-full" />
-          ))}
-        </div>
-      ) : items.length === 0 ? (
-        <EmptyState title="Aucune transaction">Modifiez les filtres ou changez de mois.</EmptyState>
-      ) : (
-        <ul className="-mx-2">
-          {items.map((t) => (
-            <TxRow
-              key={t.id}
-              t={t}
-              categories={categories.data ?? []}
-              onCategory={(c) => recat.mutate({ id: t.id, category: c })}
-            />
-          ))}
-        </ul>
-      )}
-      {list.hasNextPage && (
-        <button
-          type="button"
-          onClick={() => void list.fetchNextPage()}
-          disabled={list.isFetchingNextPage}
-          className="mt-4 h-8 rounded-md border border-line px-3 text-sm text-ink-2 hover:bg-surface-2 hover:text-ink"
-        >
-          {list.isFetchingNextPage ? 'Chargement…' : 'Afficher plus'}
-        </button>
-      )}
-    </Section>
-  );
-}
-
-function CategoryOptions({ items }: { items: TaxonomyItemT[] }) {
-  return (
-    <>
-      <optgroup label="Dépenses">
-        {items
-          .filter((c) => c.kind === 'depense')
-          .map((c) => (
-            <option key={c.key} value={c.key}>
-              {c.name}
-            </option>
-          ))}
-      </optgroup>
-      <optgroup label="Revenus">
-        {items
-          .filter((c) => c.kind === 'revenu')
-          .map((c) => (
-            <option key={c.key} value={c.key}>
-              {c.name}
-            </option>
-          ))}
-      </optgroup>
-    </>
-  );
-}
-
-const TYPE_LABEL: Record<string, string> = {
-  virement_interne: 'Virement interne',
-  achat: 'Achat',
-  vente: 'Vente',
-  apport: 'Apport',
-  retrait: 'Retrait',
-  dividende: 'Dividende',
-  interet: 'Intérêts',
-  frais: 'Frais',
-  remboursement_dette: 'Remboursement',
-};
-
-function TxRow({
-  t,
-  categories,
-  onCategory,
-}: {
-  t: TransactionItemT;
-  categories: TaxonomyItemT[];
-  onCategory: (c: string | null) => void;
-}) {
-  const categorizable = t.type === 'depense' || t.type === 'revenu';
-  return (
-    <li className="grid grid-cols-[48px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-md px-2 py-2 hover:bg-surface-2/60 sm:grid-cols-[56px_minmax(0,1fr)_190px_120px]">
-      <span className="num text-xs text-ink-3">{formatDay(t.date)}</span>
-      <span className="min-w-0">
-        <span className="flex items-center gap-2">
-          <span className="truncate text-sm font-medium">
-            {t.merchant ?? t.label ?? TYPE_LABEL[t.type] ?? t.type}
-          </span>
-          {t.subscription_id && <Badge tone="accent">Abonnement</Badge>}
-        </span>
-        <span className="block truncate text-xs text-ink-3">
-          {t.account.name}
-          {t.merchant && t.label ? ` · ${t.label}` : ''}
-        </span>
-      </span>
-      <span className="col-start-2 row-start-2 sm:col-start-auto sm:row-start-auto">
-        {categorizable ? (
-          <label className="flex items-center gap-2">
-            <span className="sr-only">Catégorie</span>
-            {t.category && <Swatch color={t.category.color} />}
-            <select
-              value={t.category?.key ?? ''}
-              onChange={(e) => onCategory(e.target.value || null)}
-              className={cx(
-                'h-7 w-full max-w-[170px] truncate rounded-md border border-transparent bg-transparent text-sm text-ink-2 outline-none hover:border-line focus:border-accent-line',
-                !t.category && 'text-ink-3',
-              )}
-            >
-              <option value="">Sans catégorie</option>
-              <CategoryOptions items={categories} />
-            </select>
-          </label>
-        ) : (
-          <span className="text-sm text-ink-3">{TYPE_LABEL[t.type] ?? t.type}</span>
-        )}
-      </span>
-      <span className="col-start-3 row-span-2 row-start-1 text-right text-sm font-medium sm:col-start-auto sm:row-span-1 sm:row-start-auto">
-        <Money
-          value={t.amount_eur.amount}
-          signed
-          colored={t.amount_eur.amount.startsWith('-') ? false : true}
-        />
-        {t.share_pct && (
-          <span className="block text-xs font-normal text-ink-3">
-            dont <Pct value={t.share_pct} signed={false} decimals={shareDecimals(t.share_pct)} /> à
-            vous
-          </span>
-        )}
-      </span>
-    </li>
   );
 }

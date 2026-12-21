@@ -30,6 +30,8 @@ connectors/<connecteur>/
 
 Il s'écrit une fois, puis chaque nouveau dépôt est ingéré sans intervention. Un virement entre deux établissements arrive en deux jambes, une par connecteur : Popoche les apparie seul (montant opposé, à quelques jours d'écart). Les connecteurs et la boîte de dépôt vivent à côté de la base (`data/connectors/`, `data/inbox/`, ou le volume `/data` en prod), hors dépôt : ils nomment des établissements réels. Le contrat est décrit dans [`docs/INGESTION.md`](docs/INGESTION.md#connecteurs).
 
+**Classement** : automatique, sans travail pour l'utilisateur. Popoche suit des totaux, pas des tickets de caisse : chaque dépense ou revenu importé reçoit une catégorie (connecteur, puis règles facultatives de Réglages : « le libellé contient X » ou regex → catégorie et/ou abonnement) et ne compte que dans les totaux par catégorie et par mois. Ce qui n'est pas reconnu va dans « Autre ». Un agent IA peut améliorer le classement en créant des règles (MCP), appliquées à tout l'historique.
+
 **Fraîcheur** : pour chaque compte, Popoche expose la date de la dernière donnée reçue et la cadence attendue (`GET /v1/freshness`, MCP). Un agent la lit et rappelle quel export déposer. Popoche, lui, n'envoie aucune notification.
 
 Les prix et taux de change publics ont leur propre chemin. Ils ne passent pas par la boîte de dépôt.

@@ -238,12 +238,18 @@ describe('lecture', () => {
   it('date de début d’analyse : borne la période TOUT, sans toucher aux données', async () => {
     const { call, tokens } = await makeApp();
     await call('POST', '/v1/ingest', miniBatch());
-    expect((await call('GET', '/v1/settings')).json).toEqual({ analysis_start: null });
+    expect((await call('GET', '/v1/settings')).json).toEqual({
+      analysis_start: null,
+      hidden_categories: [],
+    });
     const before = (await call('GET', '/v1/summary?range=TOUT')).json as J;
     expect(before.start_date).toBeNull();
 
     const p = await call('PATCH', '/v1/settings', { analysis_start: '2026-03-01' });
-    expect(p.json).toEqual({ analysis_start: '2026-03-01' });
+    expect(p.json).toEqual({ analysis_start: '2026-03-01', hidden_categories: [] });
+    const hc = await call('PATCH', '/v1/settings', { hidden_categories: ['primes'] });
+    expect(hc.json).toEqual({ analysis_start: '2026-03-01', hidden_categories: ['primes'] });
+    await call('PATCH', '/v1/settings', { hidden_categories: [] });
     expect(
       (await call('PATCH', '/v1/settings', { analysis_start: '2026-03-01' }, tokens.read)).status,
     ).toBe(403);

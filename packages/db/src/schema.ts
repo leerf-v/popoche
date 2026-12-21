@@ -114,6 +114,9 @@ export const transactions = sqliteTable(
     label: text('label'),
     merchant: text('merchant'),
     categoryKey: text('category_key').references(() => categories.key),
+    /** Catégorie et marchand tels qu'ingérés, avant les règles (D87) : une règle retirée les restaure. */
+    rawCategoryKey: text('raw_category_key'),
+    rawMerchant: text('raw_merchant'),
     /** Catégorie modifiée à la main : une ré-ingestion ne l'écrase pas. */
     categoryOverridden: integer('category_overridden', { mode: 'boolean' })
       .notNull()
@@ -209,8 +212,18 @@ export const subscriptions = sqliteTable(
     nextDate: text('next_date'),
     /** Cache recalculé par la détection : JSON [{ date, from, to }] */
     history: text('history').notNull().default('[]'),
-    /** Cache : JSON [{ id, date, amount }] des prélèvements rattachés. */
+    /** Cache : JSON [{ id, date, amount, month }] des prélèvements rattachés ; month = mois couvert (D90). */
     charges: text('charges').notNull().default('[]'),
+    /** Montant attendu par échéance, indicatif (D90) : sert au statut des échéances, jamais aux calculs. */
+    expectedAmount: text('expected_amount'),
+    /** Jour d'échéance (1–31 ; hebdo : 1 = lundi) ; null = déduit des paiements (D91). */
+    dueDay: integer('due_day'),
+    /** Mois d'échéance (annuel, trimestriel : premier mois du cycle) ; null = déduit. */
+    dueMonth: integer('due_month'),
+    /** Les paiements d'une même échéance s'additionnent (paiement en plusieurs fois). */
+    split: integer('split', { mode: 'boolean' }).notNull().default(false),
+    /** Charge terminée : plus d'échéance attendue après cette date. */
+    endedOn: text('ended_on'),
   },
   (t) => [uniqueIndex('subscriptions_merchant').on(t.merchantKey)],
 );
@@ -279,6 +292,22 @@ export const sessions = sqliteTable('sessions', {
   id: text('id').primaryKey(),
   createdAt: text('created_at').notNull(),
   expiresAt: text('expires_at').notNull(),
+});
+
+/** Règles de classement (D87) : la première qui correspond au libellé l'emporte. */
+export const rules = sqliteTable('rules', {
+  id: text('id').primaryKey(),
+  position: integer('position').notNull(),
+  pattern: text('pattern').notNull(),
+  isRegex: integer('is_regex', { mode: 'boolean' }).notNull().default(false),
+  categoryKey: text('category_key').references(() => categories.key),
+  /** Nom de marchand imposé : regroupe les prélèvements d'un abonnement. */
+  merchant: text('merchant'),
+  /** Filtres facultatifs (D91) : montant absolu entre min et max, compte précis. */
+  amountMin: text('amount_min'),
+  amountMax: text('amount_max'),
+  accountId: text('account_id'),
+  createdAt: text('created_at').notNull(),
 });
 
 /** Réglages globaux (clé → valeur JSON). */

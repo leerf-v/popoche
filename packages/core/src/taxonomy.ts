@@ -20,6 +20,7 @@ export const DEFAULT_ASSET_CLASSES: TaxonomyDefault[] = [
 ];
 
 export const DEFAULT_CATEGORIES: (TaxonomyDefault & { kind: CategoryKind })[] = [
+  { kind: 'depense', key: 'loyer', name: 'Loyer', color: '#4F6F99' },
   { kind: 'depense', key: 'logement', name: 'Logement', color: '#6E8FB5' },
   { kind: 'depense', key: 'alimentation', name: 'Alimentation', color: '#479563' },
   { kind: 'depense', key: 'restaurants_sorties', name: 'Restaurants & sorties', color: '#C9744A' },
@@ -33,7 +34,7 @@ export const DEFAULT_CATEGORIES: (TaxonomyDefault & { kind: CategoryKind })[] = 
   { kind: 'depense', key: 'frais_bancaires', name: 'Frais bancaires', color: '#A87C50' },
   { kind: 'depense', key: 'cadeaux_dons', name: 'Cadeaux & dons', color: '#CC6666' },
   { kind: 'depense', key: 'divers', name: 'Divers', color: '#8A8A8B' },
-  { kind: 'depense', key: 'a_classer', name: 'À classer', color: '#948E88' },
+  { kind: 'depense', key: 'a_classer', name: 'Autre', color: '#948E88' },
   { kind: 'revenu', key: 'salaire', name: 'Salaire', color: '#3F9C6E' },
   { kind: 'revenu', key: 'primes', name: 'Primes', color: '#64954F' },
   { kind: 'revenu', key: 'remboursements', name: 'Remboursements', color: '#8E86C2' },

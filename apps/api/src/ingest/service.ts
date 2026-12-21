@@ -5,6 +5,7 @@ import {
   INGEST_ITEM_SCHEMAS,
   IngestPayload,
   checkTransactionSigns,
+  ruleMatcher,
   isIsoDate,
   merchantKey,
   nextChargeDate,
@@ -25,6 +26,7 @@ import {
 import { bump, newId, type Deps } from '../deps';
 import { ApiFailure, zodToFailure } from '../errors';
 import { runDetection } from '../engine/detection';
+import { classify, loadRules } from '../engine/rules';
 import { AUTO_GROUP, linkTransfers } from '../engine/transfers';
 import {
   accountsHoldingAssets,
@@ -68,12 +70,16 @@ class BatchWriter {
   readonly touchedCurrencies = new Set<string>();
   transactionsChanged = false;
   subscriptionsChanged = false;
+  /** Règles de classement (D87), lues une fois par lot. */
+  readonly match: ReturnType<typeof ruleMatcher>;
 
   constructor(
     readonly sqlite: SqliteDatabase,
     readonly batchId: string,
     readonly source: string,
-  ) {}
+  ) {
+    this.match = ruleMatcher(loadRules(sqlite));
+  }
 
   stmt(sql: string): SqliteStatement {
     let s = this.stmts.get(sql);
@@ -270,8 +276,16 @@ function writeTransaction(w: BatchWriter, it: IngestTransactionT): Outcome {
     throw missing('Actif', 'asset_external_id', it.asset_external_id);
   const sign = checkTransactionSigns(it);
   if (sign) throw new ItemError('sign_mismatch', sign.message, sign.hint, sign.path);
-  const category = it.category ?? (it.type === 'depense' ? 'a_classer' : null);
-  if (category) w.requireKey('categories', category, 'category');
+  const rawCategory = it.category ?? (it.type === 'depense' ? 'a_classer' : null);
+  if (rawCategory) w.requireKey('categories', rawCategory, 'category');
+  const ruled = classify(w.match, {
+    type: it.type,
+    label: it.label ?? null,
+    rawCategory,
+    rawMerchant: it.merchant ?? null,
+    amount: it.amount,
+    accountId,
+  });
   const account = w.get('SELECT currency FROM accounts WHERE id = ?', accountId)!;
   const existing = w.get(
     'SELECT * FROM transactions WHERE source = ? AND external_id = ?',
@@ -293,9 +307,11 @@ function writeTransaction(w: BatchWriter, it: IngestTransactionT): Outcome {
     amount: it.amount,
     currency: it.currency ?? String(account.currency),
     label: it.label ?? null,
-    merchant: it.merchant ?? null,
-    category_key: overridden ? (existing!.category_key as string | null) : category,
+    merchant: ruled.merchant,
+    category_key: overridden ? (existing!.category_key as string | null) : ruled.category,
     category_overridden: overridden ? 1 : 0,
+    raw_category_key: rawCategory,
+    raw_merchant: it.merchant ?? null,
     // Une paire trouvée par Popoche (D86) survit à la réingestion d'une jambe seule.
     transfer_group:
       it.transfer_group ??
