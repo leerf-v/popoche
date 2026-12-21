@@ -1,4 +1,4 @@
-import { asc, gte } from 'drizzle-orm';
+import { asc } from 'drizzle-orm';
 import {
   ONE,
   ZERO,
@@ -6,7 +6,6 @@ import {
   dec,
   diffDays,
   money,
-  parisDate,
   pct,
   periodPerformance,
   rangeStart,
@@ -24,7 +23,7 @@ import {
   type Range,
   type SummaryT,
 } from '@popoche/core';
-import { accounts, assetClasses, assets, dailySnapshots, institutions, prices } from '@popoche/db';
+import { accounts, assetClasses, assets, dailySnapshots, institutions } from '@popoche/db';
 import { memo, type Deps } from '../deps';
 import { loadMarket, type LoadedMarket } from '../engine/market';
 import { readSettings } from '../settings';
@@ -214,104 +213,36 @@ export function getSummary(deps: Deps, range: Range): SummaryT {
 }
 
 export function getHistory(deps: Deps, range: Range, metric: 'net' | 'brut'): HistoryT {
-  return memo(
-    deps,
-    `history:${range}:${metric}:${deps.clock.today()}:${range === '1J' ? deps.clock.now().getUTCHours() : ''}`,
-    () => {
-      const p = loadPortfolio(deps);
-      const keys = (metric === 'net' ? visible(p) : assetKeys(p)).map((m) => m.key);
-      const s = startIndex(deps, p, range);
-      const sumAt = (i: number) =>
-        i < 0 ? ZERO : keys.reduce((a, k) => a.plus(p.values.get(k)![i]!), ZERO);
-      const flowAt = (i: number) => keys.reduce((a, k) => a.plus(p.flows.get(k)![i]!), ZERO);
-      const startValue = sumAt(s.index);
-      if (range === '1J') {
-        return {
-          range,
-          metric,
-          granularity: 'heure',
-          currency: 'EUR',
-          start_value: money(startValue),
-          points: hourly(deps, p, keys),
-        };
-      }
-      // Capital apporté : valeur de début + flux nets cumulés après le jour de début (même base que le résumé).
-      const points: { t: IsoDate; value: string; contributed: string }[] = [];
-      const first = Math.max(s.index, 0);
-      let contributed = startValue;
-      for (let i = first; i < p.days; i++) {
-        if (i > s.index) contributed = contributed.plus(flowAt(i));
-        points.push({
-          t: addDays(p.origin, i),
-          value: money(sumAt(i)),
-          contributed: money(contributed),
-        });
-      }
-      const sampled = sampleWeekly(points);
-      return {
-        range,
-        metric,
-        granularity: sampled.length < points.length ? 'semaine' : 'jour',
-        currency: 'EUR',
-        start_value: money(startValue),
-        points: sampled,
-      };
-    },
-  );
-}
-
-/** 1J : un point par heure sur 24 h, quantités du jour × dernier prix horaire connu × taux. */
-function hourly(deps: Deps, p: Portfolio, keys: string[]): HistoryT['points'] {
-  const { db } = deps.handle;
-  const now = deps.clock.now();
-  const HOUR = 3_600_000;
-  const end = Math.floor(now.getTime() / HOUR) * HOUR;
-  const market = marketOf(deps);
-  const hourlyRows = db
-    .select({ assetId: prices.assetId, ts: prices.ts, price: prices.price })
-    .from(prices)
-    .where(gte(prices.ts, new Date(end - 72 * HOUR).toISOString()))
-    .orderBy(asc(prices.ts))
-    .all();
-  const byAsset = new Map<string, { ts: string; price: Dec }[]>();
-  for (const r of hourlyRows) {
-    const list = byAsset.get(r.assetId) ?? [];
-    list.push({ ts: r.ts, price: dec(r.price) });
-    byAsset.set(r.assetId, list);
-  }
-  const assetCcy = new Map(
-    db
-      .select({ id: assets.id, currency: assets.currency })
-      .from(assets)
-      .all()
-      .map((a) => [a.id, a.currency]),
-  );
-  const metaByKey = new Map(p.metas.map((m) => [m.key, m]));
-  const out: HistoryT['points'] = [];
-  for (let t = end - 24 * HOUR; t <= end; t += HOUR) {
-    const at = new Date(t);
-    const iso = at.toISOString();
-    const day = parisDate(at);
-    const idx = Math.min(diffDays(p.origin, day), p.days - 1);
-    let total = ZERO;
-    for (const k of keys) {
-      const m = metaByKey.get(k)!;
-      const dayValue = idx >= 0 ? p.values.get(k)![idx]! : ZERO;
-      const series = m.assetId ? byAsset.get(m.assetId) : undefined;
-      const st = p.last.get(k);
-      if (m.kind === 'asset' && series && st && !dec(st.qty).isZero()) {
-        let price: Dec | null = null;
-        for (const pt of series) {
-          if (pt.ts <= iso) price = pt.price;
-          else break;
-        }
-        const fx = market.fx(assetCcy.get(m.assetId!)!, day);
-        total = total.plus(price && fx ? dec(st.qty).times(price).times(fx) : dayValue);
-      } else total = total.plus(dayValue);
+  return memo(deps, `history:${range}:${metric}:${deps.clock.today()}`, () => {
+    const p = loadPortfolio(deps);
+    const keys = (metric === 'net' ? visible(p) : assetKeys(p)).map((m) => m.key);
+    const s = startIndex(deps, p, range);
+    const sumAt = (i: number) =>
+      i < 0 ? ZERO : keys.reduce((a, k) => a.plus(p.values.get(k)![i]!), ZERO);
+    const flowAt = (i: number) => keys.reduce((a, k) => a.plus(p.flows.get(k)![i]!), ZERO);
+    const startValue = sumAt(s.index);
+    // Capital apporté : valeur de début + flux nets cumulés après le jour de début (même base que le résumé).
+    const points: { t: IsoDate; value: string; contributed: string }[] = [];
+    const first = Math.max(s.index, 0);
+    let contributed = startValue;
+    for (let i = first; i < p.days; i++) {
+      if (i > s.index) contributed = contributed.plus(flowAt(i));
+      points.push({
+        t: addDays(p.origin, i),
+        value: money(sumAt(i)),
+        contributed: money(contributed),
+      });
     }
-    out.push({ t: iso, value: money(total), contributed: null });
-  }
-  return out;
+    const sampled = sampleWeekly(points);
+    return {
+      range,
+      metric,
+      granularity: sampled.length < points.length ? 'semaine' : 'jour',
+      currency: 'EUR',
+      start_value: money(startValue),
+      points: sampled,
+    };
+  });
 }
 
 /**
@@ -326,7 +257,7 @@ export function getHistoryBreakdown(
   return memo(deps, `breakdown:${range}:${classKey ?? ''}:${deps.clock.today()}`, () => {
     const p = loadPortfolio(deps);
     const s = startIndex(deps, p, range);
-    const first = Math.max(range === '1J' ? p.days - 2 : s.index, 0);
+    const first = Math.max(s.index, 0);
     const idx: number[] = [];
     for (let i = first; i < p.days; i++) idx.push(i);
     const metas = assetKeys(p);

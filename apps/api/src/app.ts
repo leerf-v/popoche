@@ -96,7 +96,7 @@ const errors = {
 };
 
 const RangeQuery = z.object({
-  range: RangeEnum.default('1A').openapi({ description: 'Période : 1J 7J 1M 3M 6M YTD 1A TOUT.' }),
+  range: RangeEnum.default('1A').openapi({ description: 'Période : 1M 3M 6M YTD 1A TOUT.' }),
 });
 const Month = z.string().regex(/^\d{4}-\d{2}$/, { message: 'Mois attendu au format AAAA-MM.' });
 const boolParam = z
@@ -223,7 +223,7 @@ export function createApp(deps: Deps): OpenAPIHono<AppEnv> {
       path: '/v1/history',
       tags: ['Lecture'],
       summary: 'Série temporelle du patrimoine',
-      description: 'Horaire pour 1J, quotidienne sinon, un point par semaine au-delà d’un an.',
+      description: 'Quotidienne, un point par semaine au-delà d’un an.',
       request: { query: RangeQuery.extend({ metric: z.enum(['net', 'brut']).default('net') }) },
       responses: { 200: json(History, 'Série'), ...errors },
     }),

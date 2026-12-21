@@ -9,7 +9,6 @@ import {
   MASK,
   formatDay,
   formatFullDay,
-  formatHour,
   formatMoney,
   formatMonthYY,
   formatMonthYearShort,
@@ -21,8 +20,8 @@ import { useTween } from '../lib/useTween';
 export interface LinePoint {
   t: string;
   value: string;
-  /** Patrimoine sans rendement (valeur de début + flux nets cumulés) ; null en 1J. */
-  contributed: string | null;
+  /** Patrimoine sans rendement (valeur de début + flux nets cumulés). */
+  contributed: string;
 }
 
 export interface StackSeries {
@@ -73,7 +72,7 @@ const toDate = (t: string) => new Date(t.length === 10 ? `${t}T12:00:00Z` : t);
  * et clic pour explorer une classe.
  */
 export function EvolutionChart(props: {
-  line: { points: LinePoint[]; startValue: string; granularity: 'heure' | 'jour' | 'semaine' };
+  line: { points: LinePoint[]; granularity: 'jour' | 'semaine' };
   stack: StackData | null;
   height: number;
   label: string;
@@ -127,13 +126,11 @@ function Inner({
       line.points.map((p) => ({
         date: toDate(p.t),
         v: toNumber(p.value),
-        c: p.contributed === null ? null : toNumber(p.contributed),
+        c: toNumber(p.contributed),
         raw: p,
       })),
     [line.points],
   );
-  const withContrib = lineData.length > 0 && lineData.every((d) => d.c !== null);
-  const ref = toNumber(line.startValue);
 
   const rows = useMemo(
     () =>
@@ -171,19 +168,12 @@ function Inner({
         }
       return niced(min, max + (max - min || 1) * 0.06);
     }
-    const values = lineData.map((d) => d.v);
-    if (withContrib) values.push(...lineData.map((d) => d.c!));
-    else {
-      // La ligne de référence n'élargit l'échelle que si elle reste proche des données.
-      const lo = Math.min(...values);
-      const hi = Math.max(...values);
-      if (ref >= lo - (hi - lo) * 0.5 && ref <= hi + (hi - lo) * 0.5) values.push(ref);
-    }
+    const values = [...lineData.map((d) => d.v), ...lineData.map((d) => d.c)];
     const min = Math.min(...values);
     const max = Math.max(...values);
     const pad = (max - min || Math.abs(max) || 1) * 0.08;
     return niced(min - pad, max + pad);
-  }, [detail, stack, rows, lineData, withContrib, ref]);
+  }, [detail, rows, lineData]);
   const [y0, y1] = useTween(target) as [number, number];
   const [lineOpacity = 1, contribOpacity = 1, stackOpacity = 0, u = 0] = useTween([
     showLine ? 1 : 0,
@@ -276,15 +266,12 @@ function Inner({
   const first = hoverRows[0]!;
   const lastRow = hoverRows[hoverRows.length - 1]!;
   const spanDays = (lastRow.date.getTime() - first.date.getTime()) / 86_400_000;
-  const hourly = !detail && line.granularity === 'heure';
   const xLabel = (d: Date) =>
-    hourly
-      ? formatHour(d.toISOString())
-      : spanDays > 200
-        ? width < 520
-          ? formatMonthYY(d.toISOString())
-          : formatMonthYearShort(d.toISOString())
-        : formatDay(d.toISOString().slice(0, 10));
+    spanDays > 200
+      ? width < 520
+        ? formatMonthYY(d.toISOString())
+        : formatMonthYearShort(d.toISOString())
+      : formatDay(d.toISOString().slice(0, 10));
 
   const money0 = (v: string) => (discreet ? MASK : formatMoney(v, { decimals: 0 }));
   const lastLine = lineData[lineData.length - 1];
@@ -296,7 +283,7 @@ function Inner({
   const atLine = !detail && at ? lineData[current!] : undefined;
   const atRow = detail && at ? rows[current!] : undefined;
   const hoveredClickable = detail && stack.series.find((s) => s.key === highlight)?.clickable;
-  const tipH = atLine?.c != null ? 62 : 46;
+  const tipH = atLine ? 62 : 46;
 
   return (
     <svg
@@ -384,19 +371,6 @@ function Inner({
           </g>
         )}
 
-        {!withContrib && !detail && ref >= y0 && ref <= y1 && (
-          <line
-            x1={0}
-            x2={innerW}
-            y1={y(ref)}
-            y2={y(ref)}
-            stroke="var(--text-3)"
-            strokeWidth={1}
-            strokeDasharray="2 4"
-            opacity={0.7}
-          />
-        )}
-
         {/* Courbe du patrimoine : tracée à l'entrée, elle reste en place entre Total et Détail. */}
         {lineOpacity > 0.01 && (
           <g key={lineKey} opacity={lineOpacity}>
@@ -412,11 +386,11 @@ function Inner({
                 className="fade-in"
               />
             )}
-            {withContrib && contribOpacity > 0.01 && (
+            {contribOpacity > 0.01 && (
               <LinePath
                 data={lineData}
                 x={(d) => x(d.date)}
-                y={(d) => y(d.c!)}
+                y={(d) => y(d.c)}
                 stroke="var(--text-3)"
                 strokeOpacity={0.55 * contribOpacity}
                 strokeWidth={1.25}
@@ -527,14 +501,12 @@ function Inner({
             <div className="num text-sm font-semibold">
               {money0(atRow ? atRow.raw.total : atLine!.raw.value)}
             </div>
-            {atLine?.c != null && (
+            {atLine && (
               <div className="num text-xs text-ink-3">
-                sans rendement {money0(atLine.raw.contributed!)}
+                sans rendement {money0(atLine.raw.contributed)}
               </div>
             )}
-            <div className="text-xs text-ink-3">
-              {hourly ? formatHour(at.raw.t) : formatFullDay(at.raw.t)}
-            </div>
+            <div className="text-xs text-ink-3">{formatFullDay(at.raw.t)}</div>
           </div>
         </foreignObject>
       )}

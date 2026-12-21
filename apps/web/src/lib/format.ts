@@ -115,11 +115,6 @@ const fullDayFmt = new Intl.DateTimeFormat('fr-FR', {
   timeZone: 'UTC',
 });
 const shortMonthFmt = new Intl.DateTimeFormat('fr-FR', { month: 'short', timeZone: 'UTC' });
-const hourFmt = new Intl.DateTimeFormat('fr-FR', {
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: 'Europe/Paris',
-});
 
 const utc = (iso: string) => new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso);
 export const formatMonth = (month: string) => monthFmt.format(utc(`${month}-01`));
@@ -127,7 +122,6 @@ export const formatDay = (iso: string) => dayFmt.format(utc(iso)).replace('.', '
 export const formatFullDay = (iso: string) => fullDayFmt.format(utc(iso));
 export const formatShortMonth = (month: string) =>
   shortMonthFmt.format(utc(`${month}-01`)).replace('.', '');
-export const formatHour = (iso: string) => hourFmt.format(new Date(iso));
 export const formatMonthYearShort = (iso: string) =>
   new Intl.DateTimeFormat('fr-FR', { month: 'short', year: 'numeric', timeZone: 'UTC' })
     .format(utc(iso))

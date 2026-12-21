@@ -27,8 +27,6 @@ import { api } from '../lib/api';
 import { formatFullDay, formatPct, roundParts } from '../lib/format';
 
 const RANGE_LABEL: Record<string, string> = {
-  '1J': 'sur 24 h',
-  '7J': 'sur 7 jours',
   '1M': 'sur 1 mois',
   '3M': 'sur 3 mois',
   '6M': 'sur 6 mois',
@@ -237,7 +235,6 @@ function Evolution() {
       <EvolutionChart
         line={{
           points: history.data.points,
-          startValue: history.data.start_value,
           granularity: history.data.granularity,
         }}
         stack={stack}
@@ -257,8 +254,6 @@ function Evolution() {
         onSelect={drill}
       />
     );
-
-  const withContrib = !!history.data?.points.every((p) => p.contributed !== null);
 
   return (
     <section className="card p-4 sm:p-6" aria-label="Évolution du patrimoine">
@@ -347,7 +342,7 @@ function Evolution() {
         />
       ) : (
         !detail &&
-        withContrib && (
+        !!history.data && (
           <p className="mt-3 flex gap-x-5 text-xs text-ink-3">
             <span className="inline-flex items-center gap-1.5">
               <span aria-hidden className="h-0.5 w-3 rounded-full bg-[var(--chart-line)]" />

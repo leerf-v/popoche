@@ -1,6 +1,6 @@
-import { addDays, addMonths, type IsoDate } from './dates';
+import { addMonths, type IsoDate } from './dates';
 
-export const RANGES = ['1J', '7J', '1M', '3M', '6M', 'YTD', '1A', 'TOUT'] as const;
+export const RANGES = ['1M', '3M', '6M', 'YTD', '1A', 'TOUT'] as const;
 export type Range = (typeof RANGES)[number];
 
 /**
@@ -14,10 +14,6 @@ export function rangeStart(
   analysisStart: IsoDate | null = null,
 ): IsoDate | null {
   switch (range) {
-    case '1J':
-      return addDays(today, -1);
-    case '7J':
-      return addDays(today, -7);
     case '1M':
       return addMonths(today, -1);
     case '3M':

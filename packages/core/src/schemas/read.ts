@@ -67,15 +67,14 @@ export const HistoryPoint = z.object({
   value: z.string(),
   contributed: z
     .string()
-    .nullable()
     .describe(
-      'Capital apporté = valeur de début + flux nets cumulés depuis le début de période ; value − contributed = performance des placements. null en 1J.',
+      'Capital apporté = valeur de début + flux nets cumulés depuis le début de période ; value − contributed = performance des placements.',
     ),
 });
 export const History = z.object({
   range: RangeEnum,
   metric: z.enum(['net', 'brut']),
-  granularity: z.enum(['heure', 'jour', 'semaine']),
+  granularity: z.enum(['jour', 'semaine']),
   currency: z.literal('EUR'),
   start_value: z.string().describe('Valeur au début de période (ligne de référence).'),
   points: z.array(HistoryPoint),

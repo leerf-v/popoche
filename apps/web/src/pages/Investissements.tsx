@@ -69,8 +69,6 @@ function sortRows<T extends Metrics & { name: string }>(rows: T[], sort: Sort): 
 }
 
 const RANGE_SHORT: Record<string, string> = {
-  '1J': '1J',
-  '7J': '7J',
   '1M': '1M',
   '3M': '3M',
   '6M': '6M',

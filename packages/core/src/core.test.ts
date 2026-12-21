@@ -83,8 +83,6 @@ describe('décimaux', () => {
 describe('périodes', () => {
   const today = '2026-12-16';
   it('calcule le jour de référence de chaque période', () => {
-    expect(rangeStart('1J', today)).toBe('2026-12-15');
-    expect(rangeStart('7J', today)).toBe('2026-12-09');
     expect(rangeStart('1M', today)).toBe('2026-11-16');
     expect(rangeStart('3M', today)).toBe('2026-09-16');
     expect(rangeStart('6M', today)).toBe('2026-06-16');

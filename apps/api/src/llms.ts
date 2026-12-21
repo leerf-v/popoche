@@ -19,12 +19,12 @@ Erreurs : \`{ "error": { "code", "message", "path", "hint" } }\` — le \`hint\`
 - Répartition = valeur / total des actifs du niveau parent ; dettes exclues.
 - Revenus/dépenses = transactions de type revenu/depense sur les comptes courants ; virements internes exclus. Épargné = revenus − dépenses − pour autrui. Taux d'épargne = épargné / revenus. Investi = ma part des virements nets des comptes courants vers épargne et investissement. Pour autrui (for_others) = part d'autrui de mes versements vers un compte partagé − ma part des apports d'autrui + cessions de quote-part.
 - Abonnements : coût annualisé = montant × occurrences/an ; détection : même marchand, montant ±15 %, intervalle régulier, ≥ 3 occurrences (2 en annuel).
-- Périodes : 1J 7J 1M 3M 6M YTD 1A TOUT (TOUT part de la date de début d'analyse si elle est réglée : GET/PATCH /v1/settings).
+- Périodes : 1M 3M 6M YTD 1A TOUT (TOUT part de la date de début d'analyse si elle est réglée : GET/PATCH /v1/settings).
 
 ## Lecture
 
 - GET /v1/summary?range=1A — net, brut, dettes, évolution = flux nets + variation (€, %)
-- GET /v1/history?range=1A&metric=net|brut — série (horaire 1J, quotidienne, hebdomadaire > 1 an)
+- GET /v1/history?range=1A&metric=net|brut — série (quotidienne, hebdomadaire > 1 an)
 - GET /v1/history/breakdown?range=1A&class= — composition des actifs dans le temps (par classe, ou par ligne d'une classe + reste du patrimoine), valeurs et parts du total
 - GET /v1/allocation?level=class | ?level=asset&class=crypto — répartition
 - GET /v1/positions?range=1A — arbre global → classes → lignes (valeur, PRU, +/− value, variation, répartition, quote-part)

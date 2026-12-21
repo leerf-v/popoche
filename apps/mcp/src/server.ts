@@ -59,10 +59,7 @@ const DEFINITIONS =
   'Variation (« le jeu ») = valeur fin − valeur début − flux nets ; en % = TWR chaîné jour par jour, r = V / (V_veille + F) − 1. ' +
   'Chiffres à ma quote-part de détention (total_value, share_pct : valeur réelle et part). Répartition = valeur / total des actifs du niveau parent, dettes exclues.';
 
-const range = z
-  .enum(RANGES)
-  .optional()
-  .describe('Période : 1J, 7J, 1M, 3M, 6M, YTD, 1A (défaut), TOUT.');
+const range = z.enum(RANGES).optional().describe('Période : 1M, 3M, 6M, YTD, 1A (défaut), TOUT.');
 
 export function createMcpServer(api: PopocheClient): McpServer {
   const server = new McpServer({ name: 'popoche', version: '1.0.0' });
@@ -85,7 +82,7 @@ export function createMcpServer(api: PopocheClient): McpServer {
     {
       title: 'Évolution du patrimoine',
       description:
-        'Série temporelle du patrimoine net ou brut : horaire pour 1J, quotidienne sinon, un point par semaine au-delà d’un an.',
+        'Série temporelle du patrimoine net ou brut : quotidienne, un point par semaine au-delà d’un an.',
       inputSchema: {
         range,
         metric: z.enum(['net', 'brut']).optional().describe('net (défaut) ou brut.'),
