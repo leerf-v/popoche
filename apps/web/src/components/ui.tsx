@@ -1,6 +1,6 @@
 import * as ToggleGroup from '@radix-ui/react-toggle-group';
 import * as Tooltip from '@radix-ui/react-tooltip';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ApiError } from '../lib/api';
 import { MASK, formatMoney, formatPct, tone } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
@@ -105,6 +105,45 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
           className="z-50 max-w-64 rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink-2 shadow-pop fade-in"
         >
           {children}
+        </Tooltip.Content>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
+
+/**
+ * Élément porteur d'une explication : infobulle sobre au survol, au focus clavier et au toucher,
+ * sans icône. L'élément entier est la cible.
+ */
+export function Hint({
+  tip,
+  children,
+  className,
+}: {
+  tip: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Tooltip.Root open={open} onOpenChange={setOpen} delayDuration={150}>
+      <Tooltip.Trigger asChild>
+        <span
+          tabIndex={0}
+          onClick={() => setOpen((o) => !o)}
+          className={cx('cursor-help rounded-sm', className)}
+        >
+          {children}
+        </span>
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Content
+          side="bottom"
+          align="end"
+          sideOffset={6}
+          className="z-50 max-w-64 rounded-md border border-line bg-surface px-3 py-2 text-xs leading-relaxed text-ink-2 shadow-pop fade-in"
+        >
+          {tip}
         </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>
