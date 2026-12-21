@@ -55,7 +55,7 @@ const qs = (params: Record<string, string | number | undefined>) => {
 
 const DEFINITIONS =
   'Montants : chaînes décimales en EUR ; pourcentages en unités de pourcent ("3.42" = 3,42 %). ' +
-  'Net = brut − dettes. +/− value (« le joueur ») = valeur − quantité × PRU (PRU frais inclus), indépendante de la période. ' +
+  'Net = brut − dettes. Évolution (change) = net fin − net début = flux nets (épargne et apports) + variation. +/− value (« le joueur ») = valeur − quantité × PRU (PRU frais inclus), indépendante de la période. ' +
   'Variation (« le jeu ») = valeur fin − valeur début − flux nets ; en % = TWR chaîné jour par jour, r = V / (V_veille + F) − 1. ' +
   'Chiffres à ma quote-part de détention (total_value, share_pct : valeur réelle et part). Répartition = valeur / total des actifs du niveau parent, dettes exclues.';
 

@@ -46,14 +46,32 @@ export const Summary = z.object({
   net: Money.describe('Patrimoine net = brut − dettes.'),
   gross: Money.describe('Patrimoine brut = somme des actifs.'),
   debts: Money.describe('Dettes = somme des capitaux restant dus (positif).'),
-  start_net: Money,
-  net_flows: Money.describe('Flux nets de la période (apports − retraits, revenus − dépenses…).'),
-  variation: Money.describe('Variation (€) = net fin − net début − flux nets.'),
+  start_net: Money.describe(
+    'Patrimoine net au début de période (0 pour TOUT sans date de départ).',
+  ),
+  change: Money.describe(
+    'Évolution (€) = net fin − net début = net_flows + variation, au centime.',
+  ),
+  net_flows: Money.describe(
+    'Épargne et apports nets : flux externes de la période (revenus − dépenses, apports − retraits…).',
+  ),
+  variation: Money.describe(
+    'Performance des placements (€) = change − net_flows : cours, intérêts, dividendes, frais.',
+  ),
   variation_pct: Pct.describe('TWR chaîné jour par jour sur le patrimoine net.'),
 });
 export type SummaryT = z.infer<typeof Summary>;
 
-export const HistoryPoint = z.object({ t: z.string(), value: z.string() });
+export const HistoryPoint = z.object({
+  t: z.string(),
+  value: z.string(),
+  contributed: z
+    .string()
+    .nullable()
+    .describe(
+      'Capital apporté = valeur de début + flux nets cumulés depuis le début de période ; value − contributed = performance des placements. null en 1J.',
+    ),
+});
 export const History = z.object({
   range: RangeEnum,
   metric: z.enum(['net', 'brut']),

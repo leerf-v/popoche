@@ -6,10 +6,12 @@ import { LineChart } from '../charts/LineChart';
 import { REST_FILL, StackedChart, shade, type StackSeries } from '../charts/StackedChart';
 import { IconChevron } from '../components/icons';
 import { PageHeader, PeriodPicker } from '../components/shell';
+import type { SummaryT } from '@popoche/core';
 import {
   Delta,
   EmptyState,
   ErrorState,
+  InfoTip,
   Money,
   Segmented,
   Skeleton,
@@ -17,7 +19,7 @@ import {
   cx,
 } from '../components/ui';
 import { api } from '../lib/api';
-import { formatFullDay, formatPct } from '../lib/format';
+import { formatFullDay, formatPct, roundParts } from '../lib/format';
 
 const RANGE_LABEL: Record<string, string> = {
   '1J': 'sur 24 h',
@@ -74,20 +76,7 @@ export function PatrimoinePage() {
                 </span>
               </p>
             </div>
-            <div className="fade-in pb-1 text-left sm:text-right">
-              <p className="mb-1 text-sm text-ink-2">Variation {RANGE_LABEL[range]}</p>
-              <Delta
-                amount={summary.data.variation.amount}
-                pct={summary.data.variation_pct}
-                decimals={0}
-                className="text-xl font-semibold tracking-[-0.02em]"
-              />
-              <p className="mt-1 text-xs text-ink-3">
-                {summary.data.start_date
-                  ? `Hors apports et retraits, depuis le ${formatFullDay(summary.data.start_date)}`
-                  : 'Hors apports et retraits'}
-              </p>
-            </div>
+            <PeriodChange summary={summary.data} range={range} />
           </>
         )}
       </section>
@@ -97,6 +86,46 @@ export function PatrimoinePage() {
 
       {/* 3. Répartition */}
       <Allocation cls={cls} onDrill={(k) => void navigate({ search: (p) => ({ ...p, cls: k }) })} />
+    </div>
+  );
+}
+
+/**
+ * Évolution du patrimoine sur la période, décomposée en ses deux causes :
+ * l'argent venu de l'extérieur et ce que les avoirs ont rapporté (D95).
+ */
+function PeriodChange({ summary, range }: { summary: SummaryT; range: string }) {
+  const r = roundParts(summary.change.amount, [summary.net_flows.amount, summary.variation.amount]);
+  return (
+    <div className="fade-in pb-1 sm:text-right">
+      <p className="mb-1 text-sm text-ink-2">Évolution {RANGE_LABEL[range]}</p>
+      <p className="text-xl font-semibold tracking-[-0.02em]">
+        <Money value={r.total} decimals={0} signed colored />
+      </p>
+      <dl className="mt-2 grid grid-cols-[1fr_auto] items-baseline gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_auto]">
+        <dt className="flex items-center gap-1.5 text-ink-2 sm:justify-end">
+          Épargne et apports nets
+          <InfoTip label="Épargne et apports nets">
+            L’argent venu de l’extérieur, moins celui qui en est sorti : revenus − dépenses, apports
+            − retraits. Les virements entre vos comptes et les achats de titres n’en font pas
+            partie.
+          </InfoTip>
+        </dt>
+        <dd className="text-right">
+          <Money value={r.parts[0]!} decimals={0} signed className="text-ink" />
+        </dd>
+        <dt className="flex items-center gap-1.5 text-ink-2 sm:justify-end">
+          Performance des placements
+          <InfoTip label="Performance des placements">
+            Ce que vos avoirs ont rapporté : cours, intérêts et dividendes, moins les frais. Le %
+            est pondéré dans le temps (TWR) : il ne dépend pas de vos apports et se compare à un
+            indice.
+          </InfoTip>
+        </dt>
+        <dd className="text-right">
+          <Delta amount={r.parts[1]!} pct={summary.variation_pct} decimals={0} />
+        </dd>
+      </dl>
     </div>
   );
 }
@@ -192,15 +221,42 @@ function TotalCurve() {
         Les sous-sous arrivent : importez des mouvements pour voir la courbe se dessiner.
       </EmptyState>
     );
+  const contributed = history.data.points.every((p) => p.contributed !== null);
   return (
-    <LineChart
-      points={history.data.points}
-      startValue={history.data.start_value}
-      granularity={history.data.granularity}
-      height={300}
-      label={`Évolution du patrimoine ${metric === 'net' ? 'net' : 'brut'}`}
-      animateKey={`${range}-${metric}`}
-    />
+    <>
+      <LineChart
+        points={history.data.points}
+        startValue={history.data.start_value}
+        granularity={history.data.granularity}
+        height={300}
+        label={`Évolution du patrimoine ${metric === 'net' ? 'net' : 'brut'}`}
+        animateKey={`${range}-${metric}`}
+      />
+      {contributed && (
+        <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-3">
+          <span className="inline-flex items-center gap-2">
+            <svg width="16" height="2" aria-hidden>
+              <line x1="0" x2="16" y1="1" y2="1" stroke="var(--chart-line)" strokeWidth="2" />
+            </svg>
+            Patrimoine {metric === 'net' ? 'net' : 'brut'}
+          </span>
+          <span className="inline-flex items-center gap-2">
+            <svg width="16" height="2" aria-hidden>
+              <line
+                x1="0"
+                x2="16"
+                y1="1"
+                y2="1"
+                stroke="var(--text-3)"
+                strokeWidth="1.5"
+                strokeDasharray="3 3"
+              />
+            </svg>
+            Capital apporté · l’écart est la performance des placements
+          </span>
+        </p>
+      )}
+    </>
   );
 }
 

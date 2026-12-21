@@ -40,6 +40,7 @@ Outils : `get_summary`, `get_history`, `get_history_breakdown`, `get_positions`,
 | Patrimoine | Brut = somme des actifs ; dettes = capitaux restant dus ; **net = brut − dettes**. |
 | Quote-part | Part du compte qui m'appartient, datée (100 % par défaut). **Tous les chiffres sont ma part** ; `total_value` et `share_pct` donnent la valeur réelle du compte et la part. |
 | +/− value | « Le joueur » : valeur − quantité × PRU (PRU = coût moyen payé par unité, frais inclus). Ne dépend pas de la période. |
+| Évolution | Net fin − net début (`change`) = épargne et apports nets (`net_flows`) + variation, au centime. |
 | Variation | « Le jeu » : valeur fin − valeur début − flux nets ; en % : TWR chaîné jour par jour. Neutralise apports, retraits, achats et ventes. Dividendes et intérêts sont du rendement. |
 | Flux | Revenus/dépenses = types `revenu`/`depense` sur comptes courants ; virements internes exclus ; épargné = revenus − dépenses − pour autrui ; investi = ma part des virements nets vers épargne/investissement ; pour autrui = ce qui quitte mon patrimoine via un compte partagé. |
 | Abonnement | Attribut orthogonal à la catégorie. Détecté automatiquement (même marchand, montant ±15 %, intervalle régulier) ou déclaré. |
@@ -47,7 +48,7 @@ Outils : `get_summary`, `get_history`, `get_history_breakdown`, `get_positions`,
 ## Lire
 
 - « Combien je possède ? » → `get_summary` (`net`, `gross`, `debts`).
-- « Comment ça évolue ? » → `get_history` + `get_summary` (`variation`, `variation_pct`).
+- « Comment ça évolue ? » → `get_history` (`contributed` = capital apporté) + `get_summary` (`change` = `net_flows` + `variation`, `variation_pct`).
 - « Quelle part pèsent mes fonds / cette ligne dans le temps ? » → `get_history_breakdown` (avec `class` pour le détail par ligne).
 - « Quelle ligne performe ? » → `get_positions` : comparer `variation_pct` (marché, sur la période) et `gain_pct` (prix de revient).
 - « Où part l'argent ? » → `get_cashflow` (`expenses_by_category`, `sankey`), `list_transactions`.

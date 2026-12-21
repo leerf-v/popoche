@@ -14,6 +14,7 @@ Erreurs : \`{ "error": { "code", "message", "path", "hint" } }\` — le \`hint\`
 - Valeur d'une ligne cotée = quantité × dernier prix × taux de change. Compte sans instrument = dernier solde/valorisation + mouvements postérieurs.
 - Quote-part : chaque compte a une part de détention datée (100 % par défaut). Tous les chiffres sont ma part ; total_value et share_pct donnent la valeur réelle et la part. Un changement de part est un flux, pas une performance.
 - +/− value (« le joueur ») = valeur − quantité × PRU ; PRU = coût moyen payé par unité, frais inclus (pas de notion de frais). Indépendante de la période.
+- Évolution (change) = net fin − net début = flux nets (net_flows : épargne et apports) + variation, au centime.
 - Variation (« le jeu ») = valeur fin − valeur début − flux nets ; en % = TWR chaîné jour par jour, r = V / (V_veille + F) − 1. Même formule ligne, classe, global.
 - Répartition = valeur / total des actifs du niveau parent ; dettes exclues.
 - Revenus/dépenses = transactions de type revenu/depense sur les comptes courants ; virements internes exclus. Épargné = revenus − dépenses − pour autrui. Taux d'épargne = épargné / revenus. Investi = ma part des virements nets des comptes courants vers épargne et investissement. Pour autrui (for_others) = part d'autrui de mes versements vers un compte partagé − ma part des apports d'autrui + cessions de quote-part.
@@ -22,7 +23,7 @@ Erreurs : \`{ "error": { "code", "message", "path", "hint" } }\` — le \`hint\`
 
 ## Lecture
 
-- GET /v1/summary?range=1A — net, brut, dettes, variation (€, %)
+- GET /v1/summary?range=1A — net, brut, dettes, évolution = flux nets + variation (€, %)
 - GET /v1/history?range=1A&metric=net|brut — série (horaire 1J, quotidienne, hebdomadaire > 1 an)
 - GET /v1/history/breakdown?range=1A&class= — composition des actifs dans le temps (par classe, ou par ligne d'une classe + reste du patrimoine), valeurs et parts du total
 - GET /v1/allocation?level=class | ?level=asset&class=crypto — répartition

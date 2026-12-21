@@ -51,6 +51,37 @@ export function formatPct(
   return `${sign}${formatNumber(value, decimals)}${NNBSP}%`;
 }
 
+/**
+ * Arrondi d'affichage d'une somme et de ses parties : les parties arrondies s'additionnent
+ * exactement au total arrondi (la plus grande erreur d'arrondi absorbe l'écart).
+ */
+export function roundParts(
+  total: string,
+  parts: string[],
+  decimals = 0,
+): { total: string; parts: string[] } {
+  const t = new D(total).toDecimalPlaces(decimals);
+  const r = parts.map((p) => new D(p).toDecimalPlaces(decimals));
+  const unit = new D(10).pow(-decimals);
+  let gap = t.minus(r.reduce((a, b) => a.plus(b), new D(0)));
+  while (!gap.isZero() && r.length > 0) {
+    const step = gap.isPositive() ? unit : unit.neg();
+    // La partie dont l'arrondi s'est le plus éloigné dans le sens opposé à l'écart.
+    let best = 0;
+    let bestErr = new D(-Infinity);
+    r.forEach((v, i) => {
+      const err = new D(parts[i]!).minus(v).times(step.isPositive() ? 1 : -1);
+      if (err.gt(bestErr)) {
+        bestErr = err;
+        best = i;
+      }
+    });
+    r[best] = r[best]!.plus(step);
+    gap = gap.minus(step);
+  }
+  return { total: t.toFixed(decimals), parts: r.map((v) => v.toFixed(decimals)) };
+}
+
 export type Tone = 'gain' | 'loss' | 'neutral';
 export function tone(value: string | null): Tone {
   if (value === null) return 'neutral';

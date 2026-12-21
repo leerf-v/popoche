@@ -1,4 +1,4 @@
-import { curveMonotoneX } from '@visx/curve';
+import { curveMonotoneX, curveStepAfter } from '@visx/curve';
 import { localPoint } from '@visx/event';
 import { LinearGradient } from '@visx/gradient';
 import { ParentSize } from '@visx/responsive';
@@ -20,6 +20,8 @@ import { usePrefs } from '../lib/prefs';
 interface Point {
   t: string;
   value: string;
+  /** Capital apporté (ligne pointillée) ; l'écart avec `value` est la performance. */
+  contributed?: string | null;
 }
 
 function compact(v: number): string {
@@ -30,7 +32,10 @@ function compact(v: number): string {
   return `${Math.round(v).toLocaleString('fr-FR')}\u202F€`;
 }
 
-/** Courbe d'évolution : une série, aire au dégradé très léger, réticule au survol/toucher/clavier. */
+/**
+ * Courbe d'évolution : une série, aire au dégradé très léger, réticule au survol/toucher/clavier.
+ * Si chaque point porte `contributed`, une ligne pointillée « capital apporté » remplace la ligne de référence.
+ */
 export function LineChart(props: {
   points: Point[];
   startValue: string;
@@ -69,18 +74,24 @@ function Inner({
       points.map((p) => ({
         date: new Date(p.t.length === 10 ? `${p.t}T12:00:00Z` : p.t),
         v: toNumber(p.value),
+        c: p.contributed == null ? null : toNumber(p.contributed),
         raw: p,
       })),
     [points],
   );
   const ref = toNumber(startValue);
+  const hasContrib = data.length > 0 && data.every((d) => d.c !== null);
 
   const { x, y, yTicks, xTicks, showRef } = useMemo(() => {
     const values = data.map((d) => d.v);
     const dataMin = Math.min(...values);
     const dataMax = Math.max(...values);
+    if (hasContrib) values.push(...data.map((d) => d.c!));
     // La ligne de référence n'élargit l'échelle que si elle reste proche des données (pas pour TOUT, départ à 0).
-    if (ref >= dataMin - (dataMax - dataMin) * 0.5 && ref <= dataMax + (dataMax - dataMin) * 0.5)
+    else if (
+      ref >= dataMin - (dataMax - dataMin) * 0.5 &&
+      ref <= dataMax + (dataMax - dataMin) * 0.5
+    )
       values.push(ref);
     let min = Math.min(...values);
     let max = Math.max(...values);
@@ -97,9 +108,9 @@ function Inner({
       y: ys,
       yTicks: ys.ticks(4),
       xTicks: xs.ticks(width < 520 ? 3 : 5),
-      showRef: values.length > data.length,
+      showRef: !hasContrib && values.length > data.length,
     };
-  }, [data, ref, innerW, innerH, width]);
+  }, [data, ref, hasContrib, innerW, innerH, width]);
 
   if (data.length < 2) return null;
 
@@ -190,6 +201,19 @@ function Inner({
           />
         )}
         <g key={animateKey}>
+          {hasContrib && (
+            <LinePath
+              data={data}
+              x={(d) => x(d.date)}
+              y={(d) => y(d.c!)}
+              stroke="var(--text-3)"
+              strokeWidth={1.25}
+              strokeDasharray="3 4"
+              curve={curveStepAfter}
+              className="fade-in"
+              aria-hidden
+            />
+          )}
           <AreaClosed
             data={data}
             x={(d) => x(d.date)}
@@ -257,13 +281,18 @@ function Inner({
           x={Math.min(Math.max(x(a.date) + margin.left - 80, 0), width - 160)}
           y={0}
           width={160}
-          height={46}
+          height={hasContrib ? 64 : 46}
           pointerEvents="none"
         >
           <div className="rounded-md border border-line bg-surface/95 px-2 py-1 text-center shadow-pop">
             <div className="num text-sm font-semibold">
               {discreet ? MASK : formatMoney(a.raw.value, { decimals: 0 })}
             </div>
+            {hasContrib && (
+              <div className="num text-xs text-ink-2">
+                apporté {discreet ? MASK : formatMoney(a.raw.contributed!, { decimals: 0 })}
+              </div>
+            )}
             <div className="text-xs text-ink-3">
               {granularity === 'heure' ? formatHour(a.raw.t) : formatFullDay(a.raw.t)}
             </div>

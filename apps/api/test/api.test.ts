@@ -173,6 +173,16 @@ describe('lecture', () => {
     expect(s.debts.amount).toBe('9000.00');
     expect(Number(s.gross.amount) - Number(s.debts.amount)).toBeCloseTo(Number(s.net.amount), 2);
     expect(s.variation_pct).not.toBeNull();
+    // Évolution = épargne et apports + performance, au centime.
+    const cents = (m: J) => Math.round(Number(m.amount) * 100);
+    expect(cents(s.change)).toBe(cents(s.net) - cents(s.start_net));
+    expect(cents(s.change)).toBe(cents(s.net_flows) + cents(s.variation));
+    // Capital apporté : part de la valeur de début, l'écart final est la performance.
+    const h = (await call('GET', '/v1/history?range=TOUT&metric=net')).json as J;
+    const last = h.points[h.points.length - 1];
+    expect(cents({ amount: last.value }) - cents({ amount: last.contributed })).toBe(
+      cents(s.variation),
+    );
   });
 
   it('positions : +/− value, variation, répartition par classe = 100 %', async () => {

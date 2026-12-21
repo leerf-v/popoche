@@ -193,7 +193,7 @@ export function createApp(deps: Deps): OpenAPIHono<AppEnv> {
       tags: ['Lecture'],
       summary: 'Patrimoine net, brut, dettes et variation sur la période',
       description:
-        'Net = brut − dettes. Variation (€) = fin − début − flux nets ; variation (%) = TWR chaîné jour par jour.',
+        'Net = brut − dettes. Évolution (€) = fin − début = flux nets + variation. Variation (€) = fin − début − flux nets ; variation (%) = TWR chaîné jour par jour.',
       request: { query: RangeQuery },
       responses: { 200: json(Summary, 'Résumé'), ...errors },
     }),

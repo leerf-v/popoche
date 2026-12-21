@@ -194,6 +194,9 @@ export function getSummary(deps: Deps, range: Range): SummaryT {
     const debts = visible(p)
       .filter((m) => m.kind === 'debt')
       .reduce((a, m) => a.plus(valueToday(p, m.key).neg()), ZERO);
+    // Arrondis au centime puis décomposition exacte : évolution = épargne et apports + performance.
+    const change = dec(money(gross.minus(debts))).minus(dec(money(perf.startValue)));
+    const flows = dec(money(perf.netFlows));
     return {
       as_of: p.today,
       range,
@@ -202,8 +205,9 @@ export function getSummary(deps: Deps, range: Range): SummaryT {
       gross: eur(gross),
       debts: eur(debts),
       start_net: eur(perf.startValue),
-      net_flows: eur(perf.netFlows),
-      variation: eur(perf.variation),
+      change: eur(change),
+      net_flows: eur(flows),
+      variation: eur(change.minus(flows)),
       variation_pct: pct(perf.twr),
     };
   });
@@ -219,6 +223,7 @@ export function getHistory(deps: Deps, range: Range, metric: 'net' | 'brut'): Hi
       const s = startIndex(deps, p, range);
       const sumAt = (i: number) =>
         i < 0 ? ZERO : keys.reduce((a, k) => a.plus(p.values.get(k)![i]!), ZERO);
+      const flowAt = (i: number) => keys.reduce((a, k) => a.plus(p.flows.get(k)![i]!), ZERO);
       const startValue = sumAt(s.index);
       if (range === '1J') {
         return {
@@ -230,10 +235,18 @@ export function getHistory(deps: Deps, range: Range, metric: 'net' | 'brut'): Hi
           points: hourly(deps, p, keys),
         };
       }
-      const points: { t: IsoDate; value: string }[] = [];
+      // Capital apporté : valeur de début + flux nets cumulés après le jour de début (même base que le résumé).
+      const points: { t: IsoDate; value: string; contributed: string }[] = [];
       const first = Math.max(s.index, 0);
-      for (let i = first; i < p.days; i++)
-        points.push({ t: addDays(p.origin, i), value: money(sumAt(i)) });
+      let contributed = startValue;
+      for (let i = first; i < p.days; i++) {
+        if (i > s.index) contributed = contributed.plus(flowAt(i));
+        points.push({
+          t: addDays(p.origin, i),
+          value: money(sumAt(i)),
+          contributed: money(contributed),
+        });
+      }
       const sampled = sampleWeekly(points);
       return {
         range,
@@ -248,7 +261,7 @@ export function getHistory(deps: Deps, range: Range, metric: 'net' | 'brut'): Hi
 }
 
 /** 1J : un point par heure sur 24 h, quantités du jour × dernier prix horaire connu × taux. */
-function hourly(deps: Deps, p: Portfolio, keys: string[]): { t: string; value: string }[] {
+function hourly(deps: Deps, p: Portfolio, keys: string[]): HistoryT['points'] {
   const { db } = deps.handle;
   const now = deps.clock.now();
   const HOUR = 3_600_000;
@@ -274,7 +287,7 @@ function hourly(deps: Deps, p: Portfolio, keys: string[]): { t: string; value: s
       .map((a) => [a.id, a.currency]),
   );
   const metaByKey = new Map(p.metas.map((m) => [m.key, m]));
-  const out: { t: string; value: string }[] = [];
+  const out: HistoryT['points'] = [];
   for (let t = end - 24 * HOUR; t <= end; t += HOUR) {
     const at = new Date(t);
     const iso = at.toISOString();
@@ -296,7 +309,7 @@ function hourly(deps: Deps, p: Portfolio, keys: string[]): { t: string; value: s
         total = total.plus(price && fx ? dec(st.qty).times(price).times(fx) : dayValue);
       } else total = total.plus(dayValue);
     }
-    out.push({ t: iso, value: money(total) });
+    out.push({ t: iso, value: money(total), contributed: null });
   }
   return out;
 }
