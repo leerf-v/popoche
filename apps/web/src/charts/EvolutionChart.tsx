@@ -46,8 +46,6 @@ export interface StackData {
   series: StackSeries[];
   points: StackPoint[];
   unit: StackUnit;
-  /** La courbe totale reste-t-elle lisible sur cette pile (même grandeur, même niveau) ? */
-  withLine: boolean;
   /** Change quand la pile doit se redessiner (période, classe, unité). */
   key: string;
 }
@@ -70,7 +68,7 @@ const toDate = (t: string) => new Date(t.length === 10 ? `${t}T12:00:00Z` : t);
 /**
  * Évolution du patrimoine : une seule surface pour la vue Total et la vue Détail.
  * Total : courbe du patrimoine et, en trait fin, le patrimoine sans rendement (l'écart est le rendement).
- * Détail : les aires empilées se dessinent de gauche à droite sous la courbe, qui reste en place ;
+ * Détail : les aires empilées se dessinent de gauche à droite pendant que la courbe s'efface ;
  * l'axe glisse sans saut quand la vue l'exige. Survol : réticule ; en Détail, bande mise en avant
  * et clic pour explorer une classe.
  */
@@ -157,7 +155,8 @@ function Inner({
     [shownStack],
   );
 
-  const showLine = !detail || stack.withLine;
+  // En Détail, la courbe s'efface au profit des aires : leur bord supérieur est déjà le total.
+  const showLine = !detail;
   const pctView = detail && stack.unit === 'pct';
 
   // Domaine cible de l'axe Y en euros, puis glissement animé vers lui (l'axe en % est fixe).
@@ -170,7 +169,6 @@ function Inner({
           min = Math.min(min, a, b);
           max = Math.max(max, a, b);
         }
-      if (stack.withLine) for (const d of lineData) max = Math.max(max, d.v);
       return niced(min, max + (max - min || 1) * 0.06);
     }
     const values = lineData.map((d) => d.v);
